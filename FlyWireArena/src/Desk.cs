@@ -120,8 +120,8 @@ internal sealed partial class Desk : Form {
         bar.Dock=DockStyle.Fill;bar.WrapContents=false;bar.Padding=new Padding(10,3,0,0);bar.Margin=Padding.Empty;bar.BackColor=Ink.Panel;layout.Controls.Add(bar,0,1);
         Add("Menu",()=>Setup());pause=Add("Pause",()=>TogglePause());
         follow=Add("Follow fly",()=>ToggleChase());Add("Previous",()=>SwitchFly(-1));
-        selector=Add("Fly 1  ▾",()=>{var menu=new ContextMenuStrip();var rosterNow=session.Latest.Roster;
-            for(int i=0;i<rosterNow.Length;i++){int slot=i;menu.Items.Add("Fly "+(i+1)+(Ink.Manual(rosterNow[i])?" · Manual":""),null,(o,e)=>SelectFly(slot));}
+        selector=Add(Vibes.Name(0)+"  ▾",()=>{var menu=new ContextMenuStrip();var rosterNow=session.Latest.Roster;
+            for(int i=0;i<rosterNow.Length;i++){int slot=i;menu.Items.Add(Vibes.Name(i)+(Ink.Manual(rosterNow[i])?" · Manual":""),null,(o,e)=>SelectFly(slot));}
             menu.Closed+=(o,e)=>menu.Dispose();menu.Show(selector,0,selector.Height);});
         Add("Next",()=>SwitchFly(1));
         scores=Add("Scores",()=>{Arena.ShowScores(!Arena.Scoreboard);Arena.Focus();});
@@ -154,7 +154,9 @@ internal sealed partial class Desk : Form {
         timer.Interval=16;timer.Tick+=(o,e)=>UpdateUi();Shown+=(o,e)=>{UpdateUi();Arena.Focus();timer.Start();if(OpenMenuAtStart)Setup();};FormClosed+=(o,e)=>{timer.Stop();commands.Dispose();EndTraining();session.Dispose();};
     }
     internal void SpectatorKey(KeyEventArgs e){if(!Arena.Focused)return;
-            if(e.KeyCode==Keys.Space&&!batchRunning)TogglePause();else if(e.KeyCode==Keys.F)ToggleChase();else if(e.KeyCode==Keys.R)Arena.Recenter();
+            if(Arena.LabKey(e.KeyCode)){}
+            else if(e.KeyCode==Keys.P&&Arena.TogglePhone()){}
+            else if(e.KeyCode==Keys.Space&&!batchRunning)TogglePause();else if(e.KeyCode==Keys.F)ToggleChase();else if(e.KeyCode==Keys.R)Arena.Recenter();
             else if(e.KeyCode==Keys.OemOpenBrackets||e.KeyCode==Keys.OemCloseBrackets)SwitchFly(e.KeyCode==Keys.OemOpenBrackets?-1:1);
             else if(e.KeyCode==Keys.B)Arena.ToggleBuy();else if(e.KeyCode==Keys.Tab)Arena.ShowScores(true);
             else if(e.KeyCode==Keys.Escape&&Arena.CloseBuy()){}
@@ -171,7 +173,7 @@ internal sealed partial class Desk : Form {
     Button Add(string t,Action a){var b=Button(t,a);bar.Controls.Add(b);return b;}
     void Guard(Action a){try{a();}catch(Exception e){MessageBox.Show(this,e.Message,"FlyWire Arena",MessageBoxButtons.OK,MessageBoxIcon.Warning);}}
     public void SelectFly(int i){if(i<0||i>=session.Latest.Bodies.Length)return;inspect.Selected=Arena.Selected=i;
-        selector.Text="Fly "+(i+1)+"  ▾";if(openDrawer==1&&flyControls!=null&&!flyControls.IsDisposed)flyControls.RefreshState();}
+        selector.Text=Vibes.Name(i)+"  ▾";if(openDrawer==1&&flyControls!=null&&!flyControls.IsDisposed)flyControls.RefreshState();}
     public void SwitchFly(int delta){int n=session.Latest.Bodies.Length;if(n>0)SelectFly((Arena.Selected+delta+n)%n);}
     public void ToggleChase(){if(Arena.Follow)Arena.Home();else Arena.Recenter();}
     void TogglePause(){if(batchRunning)return;session.Paused=!session.Paused;}
@@ -195,10 +197,10 @@ internal sealed partial class Desk : Form {
     internal void RefreshChrome() {
         var s=session.Latest;
         if(Arena.Selected>=s.Bodies.Length)SelectFly(0);
-        selector.Text="Fly "+(Arena.Selected+1)+(Ink.Manual(s.Roster[Arena.Selected])?" · Manual":"")+"  ▾";
+        selector.Text=Vibes.Name(Arena.Selected)+(Ink.Manual(s.Roster[Arena.Selected])?" · Manual":"")+"  ▾";
         pause.Text=session.Paused?"Resume":"Pause";scores.Visible=s.Round!=null;scores.Text=Arena.Scoreboard?"Hide scores":"Scores";follow.Text=Arena.Follow?"Overview":"Follow fly";
         pause.Enabled=!batchRunning;foreach(Control button in bar.Controls)if(button.Text=="Menu")button.Enabled=!batchRunning;advancedButton.Enabled=!batchRunning;
-        roster.Text=MapCard.Name(s.Config.Map).ToUpperInvariant()+"     /     "+(s.Config.Mode==ArenaMode.CityControlPoint?"CONTROL POINT":(s.Round!=null?"BOMB DEFUSAL":s.Config.Mode.ToString().ToUpperInvariant()))+(s.Config.Learning?"    Learning on":"    Learning off");
+        roster.Text=MapCard.Name(s.Config.Map).ToUpperInvariant()+"     /     "+(s.Config.Mode==ArenaMode.CityControlPoint?"CONTROL POINT":(s.Round!=null?"BOMB DEFUSAL":s.Config.Mode==ArenaMode.ScrollLab?"TRAIN THE ALGORITHM":s.Config.Mode.ToString().ToUpperInvariant()))+(s.Config.Learning?"    Learning on":"    Learning off");
         double now=watch.Elapsed.TotalSeconds;
         speeds.SelectedIndex=Array.IndexOf(new[]{25,50,100,200,400},session.SpeedPercent);
         if(now-at>=.7){session.Video.Sample();session.Fps=(Arena.Paints-paints)/(now-at);paints=Arena.Paints;at=now;}

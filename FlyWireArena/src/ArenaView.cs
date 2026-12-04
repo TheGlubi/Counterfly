@@ -12,7 +12,7 @@ internal static class Ink {
     public static readonly Color Dark=C("202624"),Panel=C("303935"),Edge=C("617069"),Amber=C("DDA950");
     static float Scale(){using(var g=Graphics.FromHwnd(IntPtr.Zero))return Math.Max(1,Math.Min(1.13f,g.DpiX/96f));}
     public static readonly float FontScale=Scale();
-    public static string FlyName(int i,int team){return "Fly "+(i+1)+(team<0?"":team==0?" · Teal team":" · Amber team");}
+    public static string FlyName(int i,int team){return Vibes.Name(i)+(team<0?"":team==0?" · Teal team":" · Amber team");}
     public static bool Manual(Individual f){return f.Appetitive.Active.Mode!=InterventionMode.Natural||f.Arousal.Active.Mode!=InterventionMode.Natural||f.Appetitive.Pending!=null||f.Arousal.Pending!=null;}
     public static void Primary(Button b){b.BackColor=Green;b.ForeColor=Dark;b.FlatAppearance.BorderColor=Green;b.FlatAppearance.MouseOverBackColor=C("95CFC3");b.FlatAppearance.MouseDownBackColor=C("4F9D94");}
     public static readonly Color[] Accent={C("BD4E32"),C("387A8A"),C("A47529"),C("6C6097"),C("358460"),C("BF6987"),C("5D80BB"),C("AA733E"),C("7A8750"),C("A65857"),C("308E94"),C("816849")};

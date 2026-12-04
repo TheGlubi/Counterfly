@@ -7,7 +7,7 @@ namespace FlyWireArena {
 internal sealed class DustCheck {
     internal static Settings Match(){
         string why;var m=CounterMap.Inspect(out why);if(m==null)throw new InvalidDataException(why);
-        return new Settings{Mode=ArenaMode.Counterfly,Flies=10,RoundMap=m,Map=m.Arena,Overtime=false,Seed=784,HalfRounds=1,WinRounds=2,BuyTime=2,LiveTime=80,SignalTime=40,ResultTime=1.5};
+        return new Settings{Doomscrolling=false,Mode=ArenaMode.Counterfly,Flies=10,RoundMap=m,Map=m.Arena,Overtime=false,Seed=784,HalfRounds=1,WinRounds=2,BuyTime=2,LiveTime=80,SignalTime=40,ResultTime=1.5};
     }
     public static void Run(Graph graph){
         var w=new World(graph,Match());var clock=Stopwatch.StartNew();double near=1000;int takeoffs=0,landings=0,last=0,shots=0,previousShots=0,previousTakeoffs=0,previousLandings=0;

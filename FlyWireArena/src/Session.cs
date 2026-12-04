@@ -15,6 +15,8 @@ internal sealed class Sample {
     public double[] TaskTotal,TaskCombat,TaskPenalty,TaskPoint,TaskTerminal,TaskDelta;public int[] TaskAdvance,TaskWait,TaskDescend,TaskContinue;public long[] TaskUpdates;
     public ArenaShot[] Shots; public Individual[] Roster;public ControlState Control; public int Frame; public double Time; public Body[] Bodies; public double[][] Readout,Weights;
     public int[] Spikes; public Entry[] Events; public string Result; public Settings Config;
+    /// <summary>Copies of the phones while they are in play (Bomb Defusal with doomscrolling, Scroll Lab), else null.</summary>
+    public Scroller[] Phones;
     public Sample(World w,Sample prior=null) {
         NeuralMilliseconds=w.NeuralMilliseconds;PhysicsMilliseconds=w.PhysicsMilliseconds;
         NeuralJobsQueued=w.NeuralJobsQueued;NeuralJobsCompleted=w.NeuralJobsCompleted;
@@ -26,6 +28,7 @@ internal sealed class Sample {
         TaskAdvance=task.Select(f=>f.Advance).ToArray();TaskWait=task.Select(f=>f.Wait).ToArray();TaskDescend=task.Select(f=>f.Descend).ToArray();TaskContinue=task.Select(f=>f.Continue).ToArray();
         Shots=w.Shots.Select(p=>p.Copy()).ToArray();Roster=w.Roster.Select(f=>f.Copy()).ToArray();Control=w.Control.Copy();Frame=w.Frame;Time=w.Sim;Result=w.Result;Config=w.Config.Copy();
         Bodies=w.Bodies.Select(b=>b.Copy()).ToArray();
+        Phones=w.Scrolls?w.Phones.Select(p=>p.Copy()).ToArray():null;
         Readout=w.Brains.Select(b=>(double[])b.Signal.Clone()).ToArray();
         Weights=w.Brains.Select(b=>(double[])b.Gain.Clone()).ToArray();
         Spikes=w.Brains.Select(b=>b.WindowSpikes).ToArray();Events=w.Events.Skip(Math.Max(0,w.Events.Count-28)).ToArray();
@@ -51,8 +54,8 @@ internal sealed class Session : IDisposable {
     } public double Achieved,Fps;
     public bool Persist;bool savedOnClose;
     readonly System.Collections.Generic.Dictionary<string,PolicyFile> previousModes=new System.Collections.Generic.Dictionary<string,PolicyFile>();
-    string ActiveFile{get{return Files.PathOf("experiments/active-"+(World.IsCounter?"defusal-v2-":"")+World.Bodies.Length+".fwpolicy");}}
-    public void SaveActive(){if(Persist)lock(gate)Files.JsonFile(ActiveFile,PolicyFile.From(World));}
+    string ActiveFile{get{return Files.PathOf("experiments/active-"+(World.IsCounter?"defusal-v2-":World.IsLab?"lab-":"")+World.Bodies.Length+".fwpolicy");}}
+    public void SaveActive(){if(Persist)lock(gate){Files.JsonFile(ActiveFile,PolicyFile.From(World));Doomscroll.Store(World);}}
     internal void PolicyFileIO(string path,bool load){lock(gate){
         if(load){Files.Read<PolicyFile>(path).Apply(World,false);Latest=new Sample(World);}
         else Files.JsonFile(path,PolicyFile.From(World));
@@ -69,7 +72,8 @@ internal sealed class Session : IDisposable {
                     roster.Apply(previous,true);World.Inherit(previous,false,false,false);}
             }
             if(File.Exists(ActiveFile)){var saved=Files.Read<PolicyFile>(ActiveFile);saved.Apply(World,true);World.Config.Learning=saved.Config.Learning;}
-            string baseline=Files.PathOf("experiments/watched-baseline-"+(World.IsCounter?"defusal-v2-":"")+World.Bodies.Length+".fwpolicy");
+            Doomscroll.Restore(World);
+            string baseline=Files.PathOf("experiments/watched-baseline-"+(World.IsCounter?"defusal-v2-":World.IsLab?"lab-":"")+World.Bodies.Length+".fwpolicy");
             if(!File.Exists(baseline))Files.JsonFile(baseline,PolicyFile.From(World));
         }
         if(startup!=null)startup.Apply(World,true);
@@ -111,6 +115,11 @@ internal sealed class Session : IDisposable {
         if(!World.IsCounter||World.Ended||Error!=null)return false;
         bool ok=World.SpectatorBuy(fly,item);if(ok&&Paused)Latest=new Sample(World);return ok;
     }}
+    /// <summary>Trains one fly's feed (Scroll Lab buttons). Returns what happened, for the HUD.</summary>
+    internal string Feed(int fly,string command,int category=-1){lock(gate){
+        if(World.Phones==null||Error!=null)return "No phones here";
+        string note=World.FeedCommand(fly,command,category);Latest=new Sample(World);return note;
+    }}
     public void StepOnce() {Paused=true;lock(gate){World.Step();Latest=new Sample(World);}}
     public void Reset(Settings c,bool keep,bool resetInterventions=false,bool newRoster=false) {
         c.Check();lock(gate) {
@@ -127,6 +136,7 @@ internal sealed class Session : IDisposable {
                     }
                 }
             }else fresh.Inherit(World,keep,resetInterventions,newRoster);
+            if(!newRoster)Doomscroll.Carry(World,fresh);
             World=fresh;Error=null;Latest=new Sample(World);
         }
     }

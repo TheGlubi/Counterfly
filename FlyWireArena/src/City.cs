@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 namespace FlyWireArena {
-public enum ArenaMap { Chamber=0, SmallCity=1, Trenches=2, Dust2=3 }
+public enum ArenaMap { Chamber=0, SmallCity=1, Trenches=2, Dust2=3, ScrollRoom=4 }
 internal struct Lot {
     public double Left,Right,Bottom,Top,Height,Base;
     public int Style;

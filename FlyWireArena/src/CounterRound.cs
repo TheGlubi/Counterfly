@@ -43,7 +43,9 @@ public sealed class CounterRound {
     public RoundFly[] Flies=Enumerable.Range(0,10).Select(i=>new RoundFly()).ToArray();
     public List<GameDrop> Drops=new List<GameDrop>();
     public List<RoundEvent> Events=new List<RoundEvent>();
-    internal CounterRound Snapshot(){var r=(CounterRound)MemberwiseClone();r.Flies=Flies.Select(f=>f.Snapshot()).ToArray();r.Score=(int[])Score.Clone();r.LossLevel=(int[])LossLevel.Clone();r.Drops=new List<GameDrop>(Drops);r.Events=null;return r;}
+    /// <summary>The flies' phones (World.Phones), kept here so checkpoints carry them.</summary>
+    public Scroller[] Phones;
+    internal CounterRound Snapshot(){var r=(CounterRound)MemberwiseClone();r.Phones=null;r.Flies=Flies.Select(f=>f.Snapshot()).ToArray();r.Score=(int[])Score.Clone();r.LossLevel=(int[])LossLevel.Clone();r.Drops=new List<GameDrop>(Drops);r.Events=null;return r;}
     public static readonly string[] Names={"Pistol","Upgraded pistol","Rifle","Armor","Defuse kit"};
 }
 internal sealed partial class World {
@@ -188,7 +190,7 @@ internal sealed partial class World {
         Result=(sign==0?"Draw":sign>0?"Teal wins":"Amber wins")+" · "+r.Score[0]+"–"+r.Score[1];
         for(int i=0;i<10;i++)RoundPay(i,sign==0?0:(i/5==0)==(sign>0)?Config.FinalWinReward:Config.FinalLossReward,"match");
     }
-    internal int WorkTicks(int i){return Steps(Round.Phase==RoundPhase.Live?Config.PlantTime:Config.DefuseTime*(Round.Flies[i].Boost?.5:1));}
+    internal int WorkTicks(int i){return Steps((Round.Phase==RoundPhase.Live?Config.PlantTime:Config.DefuseTime*(Round.Flies[i].Boost?.5:1))*ScrollWork(i));}
     internal void ResolveRound(){
         var r=Round;if(r.ResolvedFrame==Frame)return;r.ResolvedFrame=Frame;
         if(r.Phase==RoundPhase.Setup||r.Phase==RoundPhase.Next){StartRound();return;}

@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 namespace FlyWireArena {
 internal sealed partial class World {
-    internal double Accuracy(int i){return GroundedAt(i)&&!Round.Flies[i].Moving?Config.StillAccuracy:Config.MovingAccuracy;}
+    internal double Accuracy(int i){double a=GroundedAt(i)&&!Round.Flies[i].Moving?Config.StillAccuracy:Config.MovingAccuracy;return Scrolls?Math.Min(1,a*ScrollAim(i)):a;}
     RoundRegion Destination(int i){
         var r=Round;var f=r.Flies[i];var b=Bodies[i];
         if(r.Phase==RoundPhase.Planted)return Attacks(i)?Config.RoundMap.ObjectiveRegions[r.Site]:new RoundRegion{X=r.X,Y=r.Y,Z=r.Z,Radius=1.73}; // Public site signal.
@@ -25,6 +25,7 @@ internal sealed partial class World {
         if(Round.Token==BombState.Dropped&&Accessible(i,Round.X,Round.Y,Round.Z,7))b.Cue[2]=Clamp(b.Cue[2]+.1);
         if(Round.Drops.Any(p=>Accessible(i,p.X,p.Y,p.Z,4)))b.Cue[2]=Clamp(b.Cue[2]+.035);
         if(MayWork(i,0)||MayWork(i,1))b.Cue[0]=Clamp(b.Cue[0]+.08);
+        ScreenGlow(i);
     }
     internal Action<int,int,double[],bool> AcceptedExample;
     internal double NeuralMilliseconds, PhysicsMilliseconds;
@@ -80,7 +81,7 @@ internal sealed partial class World {
         if(Frame>=f.NextChoice){
             f.NextChoice=Frame+20;
             int site=MayWork(i,0)?0:MayWork(i,1)?1:-1;
-            if(!f.Working&&site>=0&&Choose(i,1.25,1)){f.Site=site;f.Working=true;f.Accepted++;}
+            if(!f.Working&&site>=0&&!Scrolling(i)&&Choose(i,1.25,1)){f.Site=site;f.Working=true;f.Accepted++;}
             bool nearby=Round.Token==BombState.Dropped&&Attacks(i)&&Accessible(i,Round.X,Round.Y,Round.Z,1.6);
             if(!f.Working&&(nearby||Round.Drops.Any(p=>!f.Owns(p.Item)&&Accessible(i,p.X,p.Y,p.Z,1.6)))&&Choose(i,1.1)){
                 CollectBomb(i);CollectOrdinary(i);
@@ -104,6 +105,7 @@ internal sealed partial class World {
 
         }
         if(!hasRoute)b.Speed=0;
+        if(Scrolls){b.Speed*=ScrollPace(i);if(Scrolling(i))b.Action="Scrolling";else if(LockedIn(i)&&b.Action=="Moving")b.Action="Locked in";}
         f.Route.Command=b.Speed;
         FlyStep(i);Move3D(b,Math.Cos(b.Angle)*b.Speed*Dt,Math.Sin(b.Angle)*b.Speed*Dt);
         double travel=Math.Sqrt((b.X-beforeX)*(b.X-beforeX)+(b.Y-beforeY)*(b.Y-beforeY));b.Distance+=travel;f.Route.Delta=travel;if(Math.Abs(b.Speed)>.3&&travel<.005)f.Route.BlockedTicks++;f.Moving=travel>.00001;
@@ -141,7 +143,9 @@ internal sealed partial class World {
             Parallel.For(0,Bodies.Length,i=>{if(Bodies[i].Out)return;var brain=Brains[i];brain.WindowSpikes=0;brain.Steps(Bodies[i].Cue,20);});
             NeuralJobsCompleted=NeuralJobsQueued;
             NeuralMilliseconds=(Stopwatch.GetTimestamp()-neuralStart)*1000.0/Stopwatch.Frequency;
-            if(shop)for(int i=0;i<10;i++){if(Bodies[i].Out)continue;Bodies[i].Angle+=Dt*Clamp(Brains[i].Signal[0]-Brains[i].Signal[1],-1,1);ShopStep(i);}
+            ScrollAll();
+            if(shop)for(int i=0;i<10;i++){if(Bodies[i].Out)continue;Bodies[i].Angle+=Dt*Clamp(Brains[i].Signal[0]-Brains[i].Signal[1],-1,1);
+                if(Scrolling(i)){Bodies[i].Action="Scrolling";r.Flies[i].Decision="Scrolling instead of buying";continue;}if(Bodies[i].Action=="Scrolling")Bodies[i].Action="Shopping";ShopStep(i);}
             if(play){
                 long physicsStart=Stopwatch.GetTimestamp();
                 var damage=new double[10];var hits=new int[10];var gains=new double[10];
@@ -150,7 +154,7 @@ internal sealed partial class World {
                 for(int i=0;i<10;i++){
                     var b=Bodies[i];if(b.Out)continue;
                     var previous=previousCenters[i];r.Flies[i].Moving=Math.Abs(previous.X-b.X)+Math.Abs(previous.Y-b.Y)>.00001;
-                    if(r.Flies[i].Working||Brains[i].Signal.Sum()<.035)continue;
+                    if(r.Flies[i].Working||Scrolling(i)||Brains[i].Signal.Sum()<.035)continue;
                     if(b.Loaded>0){if(b.Target>=0)FireTool(i,b.Target,damage,hits,gains);}
                     else if(b.Stock>0)RequestReload(b);
                     else RoundEmptyAction(i,damage,hits);
@@ -160,12 +164,12 @@ internal sealed partial class World {
                     if(damage[i]>0&&f.Shield){double absorbed=Math.Min(f.Armor,damage[i]*.5);f.Armor-=(int)Math.Ceiling(absorbed);damage[i]-=absorbed;}
                     b.Damage=Clamp(b.Damage+damage[i],0,100);b.Received+=hits[i];if(hits[i]>0)b.StruckAt=Frame;
                     b.Noci=Clamp(b.Noci*Math.Exp(-Dt/Config.NociTau)+damage[i]/Config.NociScale);
-                    Reinforce(i,0,Clamp(damage[i]/Config.NociScale));
+                    Reinforce(i,ScrollImpulse(i),Clamp(damage[i]/Config.NociScale));
                     if(b.Damage>=Config.DamageLimit)RoundKO(i);
                 }
                 PhysicsMilliseconds=(Stopwatch.GetTimestamp()-physicsStart)*1000.0/Stopwatch.Frequency;
-            }else for(int i=0;i<10;i++)Reinforce(i,0,0);
-        }
+            }else for(int i=0;i<10;i++)Reinforce(i,ScrollImpulse(i),0);
+        }else ScrollAll();
         Frame++;ResolveRound();EndControls();
     }
     static readonly double IntentDecay=Math.Exp(-Dt/105);

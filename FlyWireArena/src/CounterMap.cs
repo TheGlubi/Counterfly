@@ -69,9 +69,10 @@ public sealed partial class Settings {
     [Category("Counterfly")] public int StartingCredits {get;set;}
     [Category("Counterfly")] public int OvertimeCredits {get;set;}
     [Category("Counterfly")] public int LossStep {get;set;}
+    [Category("Counterfly"),Description("Flies carry phones and scroll FlyTube Shorts, each by its personality (src/Doomscroll.cs).")] public bool Doomscrolling {get;set;}
     internal int Price(ShopItem item){switch(item){case ShopItem.Pulse:return RiflePrice;case ShopItem.Upgrade:return UpgradePrice;case ShopItem.Shield:return ArmorPrice;case ShopItem.Boost:return KitPrice;default:return 0;}}
     void RoundDefaults(){
-        WinRounds=13;HalfRounds=12;Overtime=true;BuyTime=15;LiveTime=115;SignalTime=40;ResultTime=5;PlantTime=3;DefuseTime=10;
+        Doomscrolling=true;WinRounds=13;HalfRounds=12;Overtime=true;BuyTime=15;LiveTime=115;SignalTime=40;ResultTime=5;PlantTime=3;DefuseTime=10;
         MovingAccuracy=.55;StillAccuracy=1;RoundWinReward=1;RoundLossReward=-1;InteractionReward=.2;FinalWinReward=3;FinalLossReward=-3;
         WinCredits=3250;ObjectiveWinCredits=3500;LossCredits=1400;LossStep=500;ActivationCredits=KnockoutCredits=300;
         StartingCredits=800;OvertimeCredits=10000;RiflePrice=2700;UpgradePrice=500;ArmorPrice=650;KitPrice=400;

@@ -7,7 +7,7 @@ using System.Linq;
 using System.Threading.Tasks;
 
 namespace FlyWireArena {
-public enum ArenaMode { Competition, Combat, CityControlPoint, Counterfly }
+public enum ArenaMode { Competition, Combat, CityControlPoint, Counterfly, ScrollLab }
 public enum FinishRule { TimerOrLastStanding, TimerOnly }
 public sealed partial class Settings {
     [Category("Match"),Description("Participants, 1 to 32. Default 12.")] public int Flies {get;set;}
@@ -73,7 +73,8 @@ public sealed partial class Settings {
         if(!(v>=lo && v<=hi)) throw new ArgumentException(name+" must be between "+lo+" and "+hi+".");
     }
     public void Check() {
-        if(Mode==ArenaMode.Counterfly)CheckRounds();
+        if(Mode==ArenaMode.ScrollLab||Map==ArenaMap.ScrollRoom){if(Mode!=ArenaMode.ScrollLab||Map!=ArenaMap.ScrollRoom||Flies!=10)throw new ArgumentException("The Scroll Lab uses its own room and ten flies.");}
+        else if(Mode==ArenaMode.Counterfly)CheckRounds();
         else if(Map==ArenaMap.Dust2)throw new ArgumentException("Dust II uses the Bomb Defusal profile.");
         else if(Map==ArenaMap.Trenches&&Mode!=ArenaMode.CityControlPoint)throw new ArgumentException("Silt Crossing uses the twelve-fly control-point match.");
         if(!Enum.IsDefined(typeof(ArenaMap),Map))throw new ArgumentException("Unknown map");
@@ -126,7 +127,9 @@ internal sealed partial class World {
             double angle=Math.PI*2*i/c.Flies, r=4.6+3*b.Random01();
             Bodies[i]=new Body{Energy=c.StartEnergy,X=r*Math.Cos(angle),Y=r*Math.Sin(angle),Angle=angle+Math.PI+(b.Random01()-.5)*1.3};
         }
-        if(IsCounter){InitBook();Sites=new Pickup[0];Round=new CounterRound();for(int i=0;i<Bodies.Length;i++)Bodies[i].Team=i/5;return;}
+        InitPhones();
+        if(IsLab){InitBook();Sites=new Pickup[0];InitLab();return;}
+        if(IsCounter){InitBook();Sites=new Pickup[0];Round=new CounterRound();Round.Phones=Phones;for(int i=0;i<Bodies.Length;i++)Bodies[i].Team=i/5;return;}
         if(IsCity||IsTrench){
             for(int i=0;i<c.Flies;i++){
                 int side=IsControl?i/6:i%2;V3 slot;
@@ -187,6 +190,7 @@ internal sealed partial class World {
         if(Ended) return;
         System.Threading.Interlocked.Increment(ref Stepped);
         if(IsCounter){CounterStep();return;}
+        if(IsLab){LabStep();return;}
         if(IsControl){
             for(int i=0;i<Bodies.Length;i++){
                 var f=Book.Flies[i];if(Config.Learning)for(int j=0;j<12;j++)f.Trace[j]*=Discount;
@@ -279,7 +283,7 @@ internal sealed partial class World {
             w.Write(Files.Json().Serialize(Roster));w.Write(Files.Json().Serialize(Changes));w.Write(MatchResetPolicy);
             w.Write(MatchId);w.Write(ShotNumber);w.Write(Files.Json().Serialize(Shots));
             w.Write(Files.Json().Serialize(Book));w.Write(LastInstance);w.Write(Files.Json().Serialize(Sites));
-            if(IsCounter)w.Write(Files.Json().Serialize(Round));
+            if(IsCounter){Round.Phones=Phones;w.Write(Files.Json().Serialize(Round));}
             foreach(var b in Brains)b.Save(w);
         }});
     }
@@ -333,7 +337,9 @@ internal sealed partial class World {
                 world.LastInstance=0;world.PlaceSites(true);world.MigratedEquipment=true;
                 world.Log(-1,-1,"Former loadouts retired. Map pickups enabled. Learned state retained.");
             }
-            if(counter){world.Round=Files.Json().Deserialize<CounterRound>(r.ReadString());world.ValidateRound();}else world.ValidateEquipment();
+            if(counter){world.Round=Files.Json().Deserialize<CounterRound>(r.ReadString());world.ValidateRound();
+                if(world.Round.Phones!=null&&world.Round.Phones.Length==world.Bodies.Length&&world.Round.Phones.All(p=>p!=null&&p.Taste!=null&&p.Taste.Length==Feed.Count&&p.Liking!=null&&p.Liking.Length==Feed.Count&&p.Watched!=null&&p.Watched.Length==Feed.Count))world.Phones=world.Round.Phones;
+                else world.Round.Phones=world.Phones;}else world.ValidateEquipment();
             foreach(var b in world.Brains)b.Load(r);
             return world;
         }

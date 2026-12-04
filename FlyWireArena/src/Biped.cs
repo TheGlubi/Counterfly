@@ -29,6 +29,7 @@ internal static class Biped {
             if(mode==3){elbow=new V3(.21,side*.39,1.29);hand=new V3(.59+.065*swing,side*.22,1.07+.075*swing);}
             if(mode==5){elbow=new V3(.02,side*.45,1.46);hand=new V3(.32+.12*swing,.35+side*.10,1.51+.14*swing);}
             if(mode==4){elbow=new V3(-.18,side*.59,1.50);hand=new V3(-.32,side*.69,1.33);}
+            if(mode==6){elbow=new V3(.32,side*.5,1.4);hand=new V3(.7,side*.38,1.76+(side>0?.03*t:0));} // both hands on the phone, one thumb scrolling
             FlyModel.Segment(m,"lf_trochanterfemur",shoulder,elbow,side,1.8);
             FlyModel.Segment(m,"lf_tibia",elbow,hand,side,1.6);
             FlyModel.Segment(m,"lf_tarsus5",hand,new V3(hand.X+.12,hand.Y,hand.Z-.025),side,1.5);
@@ -41,7 +42,7 @@ internal static class Biped {
     static double Floor(ArenaMap map,double x,double y,double z){
         if(map==ArenaMap.Dust2)return DustMap.Data.Floor(x,y,z+.4);
         double floor=map==ArenaMap.Trenches?Landscape.Height(x,y):0;
-        if(map==ArenaMap.Chamber)return floor;
+        if(map==ArenaMap.Chamber||map==ArenaMap.ScrollRoom)return floor;
         foreach(var l in map==ArenaMap.Trenches?Trench.Solids:City.Lots)if(l.Contains(x,y,0))floor=Math.Max(floor,l.Height);
         if(map==ArenaMap.Trenches)foreach(var l in Trench.Details)if(l.Contains(x,y,0))floor=Math.Max(floor,l.Height);
         return floor;
@@ -62,9 +63,11 @@ internal static class Biped {
             int floor=air||b.Out?0:(int)Math.Round(World.Clamp(Floor(s.Config.Map,fx,fy,pose.Z)-pose.Z,-.56,.56)/.04);
             street.Fly(Leg(side,gait,floor,airPose),pose,i,0,squash,0);
         }
-        int mode=b.Handling==ToolState.Reloading||b.Handling==ToolState.Switching?5:b.Action=="Shopping"?2:b.Action=="Activating"||b.Action=="Defusing"?3:!b.Spent?1:air?4:0;
+        bool phone=s.Phones!=null&&i<s.Phones.Length&&s.Phones[i].Phone&&!b.Out;
+        int mode=phone?6:b.Handling==ToolState.Reloading||b.Handling==ToolState.Switching?5:b.Action=="Shopping"?2:b.Action=="Activating"||b.Action=="Defusing"?3:!b.Spent?1:air?4:0;
         street.Fly(CityArt.FlyBody,pose,i,lean,squash,lift+bob);
         street.Fly(Arms(mode,mode==0&&gait>0?gait%20:phase),pose,i,lean,squash,lift+bob);
+        if(phone)street.Fly(DoomArt.Phone(s.Phones[i],s.Frame,time),pose,i,lean,squash,lift+bob);
     }
 }
 }

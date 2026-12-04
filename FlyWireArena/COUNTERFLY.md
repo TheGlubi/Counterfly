@@ -16,6 +16,24 @@ The match HUD follows the watched fly, in the layout of a round-based tactical s
 
 **B** opens the buy menu for the watched fly: **1** Pistols, **2** Rifles, **3** Equipment, then the number of the item (**0** goes back, **Esc** or **B** closes; rows can also be clicked). It uses the same rules as the flies' own shop: only during buy time, inside the team's buy zone, on the ground, with enough money. Greyed items say why they cannot be bought. A purchase shows as "(you)" in the fly's last choice and in the event history. Hold **Tab** or press **Scores** for the scoreboard. It also opens when the match ends. Each team's flies are sorted by score (2 points per knockout, plant and defuse) with money, kills, deaths, MVP stars, equipment and health. A round strip shows who won each round and how: ✕ elimination, clock = time ran out, bomb = it went off, kit = defused. Click a row to watch that fly. The round MVP is the defuser, the planter of a bomb that went off, or else the winning fly with the most knockouts that round.
 
+## Doomscrolling
+
+Every fly carries a big phone with **FlyTube Shorts**, a made-up short-video app. The flies have names and personalities instead of numbers. Each team has one fly of each personality:
+
+| Teal | Amber | Personality | What it does |
+|---|---|---|---|
+| Locked-in Fly | Tryhard Fly | Locked in | Does the important stuff. Only scrolls in buy time once it has shopped, between rounds or when it is out. Never during a live round. Aims 10% better. |
+| Doomscroll Fly | Dopamine Fly | Doomscroller | Scrolls fast (1.5–4 s per short) until its dopamine tank is full, then **locks in** for 25 s: phone away, 30% faster, 35% better aim, plants and defuses 25% faster. Afterwards it crashes and scrolls again. |
+| Brainrot Fly | Sigma Fly | Brainrotted | Phone out nearly all the time, even in a fight or with the bomb. Swipes in under 2 s, walks at a third of its speed while scrolling and rarely looks up, even when shot. |
+| One-more Fly | Five-min Fly | Just one more | Only pulls the phone out when nobody is around, but always finishes the short before looking up. |
+| Lurker Fly | Comment Fly | Lurker | Stops walking to scroll and reads the comments, so it holds corners for a long time. |
+
+While a fly scrolls it cannot shoot, plant, defuse or buy. It holds the phone up to its face with both front legs. Its name tag says *scrolling* or *LOCKED IN* (with a gold ring on the floor). The HUD shows the watched fly's phone on the right (**P** hides it) and its dopamine tank above the health box. A toast appears whenever any fly locks in, and the scoreboard counts the shorts each fly watched this match.
+
+**The algorithm.** Each fly's feed picks the next short from eight categories (lock-in edits, bomb tips, brainrot, sugar water ASMR, fly fails, rage bait, satisfying, clutch clips) by its own learned weights. Like the real ones, it learns from watch time: finished shorts raise a category, skipped ones lower it, and likes count extra. What a fly watches changes it. Brainrot raises its **brainrot** level (shorter attention span, more urge to scroll, up to 25% worse aim). Bomb tips and lock-in edits lower brainrot. Bomb tips build **bomb knowledge** (plants and defuses up to 20% faster). Enough lock-in edits make any fly lock in, even a brainrotted one. A fly also starts to like what it is shown. Every new short is a dopamine hit that goes to the fly's modeled brain as its appetitive (reward) input, so the FlyWire network learns from scrolling too.
+
+**Scroll Lab.** *Menu → Scroll Lab → Open the lab* opens a separate room where all ten flies scroll nonstop and you train each fly's algorithm. Click a fly or use **[ ]**, then: **L** like, **N** not interested, **S** swipe, **1–8** search a category, **G** touch grass (12 s without the phone, lowers brainrot), **X** binge 50 shorts at once, **Backspace** reset the feed. The panel shows what the feed will serve next, how much the fly likes each category, its brainrot and bomb knowledge, and what that means in Bomb Defusal ("locks in after about 22 s of scrolling", aim and plant speed). Training carries into the next match. The algorithms, likes and habits are saved per fly in `experiments/doomscroll.json`. Doomscrolling can be switched off with the *Doomscrolling* match setting. The regression checks run with it off.
+
 ## Default rules
 
 | Setting | Normal match |
@@ -49,7 +67,7 @@ The shared character uses the repository's NeuroMechFly anatomical meshes. The m
 
 ## Implementation and verification
 
-The round controller and economy live in `src/CounterRound.cs`. Decisions and learning are in `src/CounterPlay.cs`, configuration and map validation in `src/CounterMap.cs`, and map loading in `src/DustMap.cs` and `src/MapMaterials.cs`. The character renderer uses `src/Biped.cs`, `src/FlyModel.cs` and `data/fly-model/fly.mesh`. The native Windows executable is built from `src` using `Build.cmd`.
+The round controller and economy live in `src/CounterRound.cs`. Doomscrolling and the Scroll Lab are in `src/Doomscroll.cs` (personalities, feed, algorithm, effects), `src/DoomArt.cs` (phone and room meshes) and `src/DoomHud.cs` (phone screen, dopamine, lab panel). Decisions and learning are in `src/CounterPlay.cs`, configuration and map validation in `src/CounterMap.cs`, and map loading in `src/DustMap.cs` and `src/MapMaterials.cs`. The character renderer uses `src/Biped.cs`, `src/FlyModel.cs` and `data/fly-model/fly.mesh`. The native Windows executable is built from `src` using `Build.cmd`.
 
 `Validate.cmd` runs the directed Bomb Defusal tests together with the existing control, learning, terrain, equipment and checkpoint checks. `validation/defusal-rules.json` records repeated overtime blocks, full-state replay in three phases and controlled opportunities in which neural decisions completed both interactions. `validation/counter-evaluation.json` records matched shortened Chamber runs. `validation/counter-dust-match.json` records an autonomous shortened match on the supplied map. Its two-round limit and test clocks differ from regulation. Graphics timing and screenshots are in `validation/counter-dust-render.json` and `validation/counter-dust-*.png`.
 
