@@ -1,4 +1,4 @@
-﻿# Bomb Defusal
+# Bomb Defusal
 
 Double-click **Play Bomb Defusal** to open Dust II and follow a fly. From **FlyWireArena.exe**, choose **Menu → Bomb Defusal · 5v5 → Start match**. Settings on that menu apply to the next match.
 
@@ -16,6 +16,24 @@ The match HUD follows the watched fly, in the layout of a round-based tactical s
 - **Damage report:** at the end of each round, and for six seconds after the watched fly is knocked out, a table under the banner lists every opponent with the damage the fly dealt and took that round, in how many hits. **KO** marks who knocked out whom.
 
 **B** opens the buy menu for the watched fly: **1** Pistols, **2** Rifles, **3** Equipment, then the number of the item (**0** goes back, **Esc** or **B** closes; rows can also be clicked). It uses the same rules as the flies' own shop: only during buy time, inside the team's buy zone, on the ground, with enough money. Greyed items say why they cannot be bought. A purchase shows as "(you)" in the fly's last choice and in the event history. Hold **Tab** or press **Scores** for the scoreboard. It also opens when the match ends. Each team's flies are sorted by score (2 points per knockout, plant and defuse) with money, kills, deaths, MVP stars, equipment and health. A round strip shows who won each round and how: ✕ elimination, clock = time ran out, bomb = it went off, kit = defused. Click a row to watch that fly. The round MVP is the defuser, the planter of a bomb that went off, or else the winning fly with the most knockouts that round.
+
+## Doomscrolling
+
+Every fly carries a big phone with **FlyTube Shorts**, a made-up short-video app. The flies have names and personalities instead of numbers. Each team has one fly of each personality:
+
+| Teal | Amber | Personality | What it does |
+|---|---|---|---|
+| Locked-in Fly | Tryhard Fly | Locked in | Does the important stuff. Only scrolls in buy time once it has shopped, between rounds or when it is out. Never during a live round. Aims 10% better. |
+| Doomscroll Fly | Dopamine Fly | Doomscroller | Scrolls fast (1.5–4 s per short) until its dopamine tank is full, then **locks in** for 25 s: phone away, 30% faster, 35% better aim, plants and defuses 25% faster. Afterwards it crashes and scrolls again. |
+| Brainrot Fly | Sigma Fly | Brainrotted | Phone out nearly all the time, even in a fight or with the bomb. Swipes in under 2 s, walks at a third of its speed while scrolling and rarely looks up, even when shot. |
+| One-more Fly | Five-min Fly | Just one more | Only pulls the phone out when nobody is around, but always finishes the short before looking up. |
+| Lurker Fly | Comment Fly | Lurker | Stops walking to scroll and reads the comments, so it holds corners for a long time. |
+
+While a fly scrolls it cannot shoot, plant, defuse or buy. It holds the phone up to its face with both front legs. Its name tag says *scrolling* or *LOCKED IN* (with a gold ring on the floor). The HUD shows the watched fly's phone on the right (**P** hides it) and its dopamine tank above the health box. A toast appears whenever any fly locks in, and the scoreboard counts the shorts each fly watched this match.
+
+**The algorithm.** Each fly's feed picks the next short from eight categories (lock-in edits, bomb tips, brainrot, sugar water ASMR, fly fails, rage bait, satisfying, clutch clips) by its own learned weights. Like the real ones, it learns from watch time: finished shorts raise a category, skipped ones lower it, and likes count extra. What a fly watches changes it. Brainrot raises its **brainrot** level (shorter attention span, more urge to scroll, up to 25% worse aim). Bomb tips and lock-in edits lower brainrot. Bomb tips build **bomb knowledge** (plants and defuses up to 20% faster). Enough lock-in edits make any fly lock in, even a brainrotted one. A fly also starts to like what it is shown. Every new short is a dopamine hit that goes to the fly's modeled brain as its appetitive (reward) input, so the FlyWire network learns from scrolling too.
+
+**Scroll Lab.** *Menu → Scroll Lab → Open the lab* opens a separate room where all ten flies scroll nonstop and you train each fly's algorithm. Click a fly or use **[ ]**, then: **L** like, **N** not interested, **S** swipe, **1–8** search a category, **G** touch grass (12 s without the phone, lowers brainrot), **X** binge 50 shorts at once, **Backspace** reset the feed. The panel shows what the feed will serve next, how much the fly likes each category, its brainrot and bomb knowledge, and what that means in Bomb Defusal ("locks in after about 22 s of scrolling", aim and plant speed). Training carries into the next match. The algorithms, likes and habits are saved per fly in `experiments/doomscroll.json`. Doomscrolling can be switched off with the *Doomscrolling* match setting. The regression checks run with it off.
 
 ## Default rules
 
@@ -40,14 +58,15 @@ The existing FlyWire-derived network runs separately for each fly. [FlySim](COUN
 
 On Dust II a fly that reaches its site keeps moving. It walks between nearby points and stops briefly to hold an angle, or to shoot, because standing flies aim better. After 12 to 21 seconds at the site without seeing an enemy, an attacker moves to the bomb carrier's site. Defenders hold their sites until the plant, so both stay covered. Some flies stay put because their task needs it: the bomb carrier, an attacker going for a dropped bomb, and defenders at a planted bomb. In a 200-second sample of live rounds, the flies stood still 51% of the time before this change and 28% after it. A quarter of the remaining standing time is short stops to aim or hold an angle.
 
-After a plant, defenders run to the bomb at full walking speed. At the usual pace, a rotation between the two sites took longer than the 40-second bomb timer. Within 6 units of the bomb, a defender who sees an attacker stops and fights. This applies while the time left is more than enough for the defuse. A defender already at the bomb starts defusing as before. Same flies and seed, 700 simulated seconds on Dust II (`CounterflySim watch 700`):
+After a plant, defenders run to the bomb at full walking speed. At the usual pace, a rotation between the two sites took longer than the 40-second bomb timer. Within 6 units of the bomb, a defender who sees an attacker stops and fights. This applies while the time left is more than enough for the defuse. A defender already at the bomb starts defusing as before. 700 simulated seconds on Dust II (`CounterflySim watch 700`):
 
-| | Plants | Defuses |
-|---|---:|---:|
-| Before | 6 | 1 |
-| After (interim version) | 6 | 2 |
+| | Flies | Plants | Defuses |
+|---|---|---:|---:|
+| Before these changes | older flies | 6 | 1 |
+| Interim rules | newer flies | 6 | 2 |
+| Final rules | newest flies (in the repository) | 6 | 0 |
 
-The "After" run still had one more rule: a defender started defusing only when no attacker was in sight. That rule was then removed because it broke the controlled-defuse validation check. The final rules have not been measured yet. Defenders still spend most of the time after a plant on the way to the bomb.
+The interim rules also let a defender start defusing only when no attacker was in sight. That rule was removed because it broke the controlled-defuse validation check. The runs used different flies, so the table does not isolate the effect of the rules. With the final rules, defenders spent 70% of the time after a plant on the way to the bomb and 30% stuck on routes (replanning, waiting for takeoff, landing). None reached the bomb in time. Defusing is still not solved.
 
 The default learning profile gives each participant +1 or −1 for the round and +3 or −3 for the match. The actor gets +0.2 for a completed plant or defuse. Confirmed contact contributes at most +0.12 per round. Buying and repeatedly starting an interaction pay no learning reward. Shop credits, learning signals and manually applied interventions are separate.
 
@@ -57,29 +76,15 @@ Full Bomb Defusal checkpoints use `FWA-COUNTER-2`. They include individual neura
 
 The game loads the existing local Dust II arena with the map author's spawn areas, buy regions, two site volumes, brush collision and textures. Navigation uses walkable surface samples. The adapter renders the map geometry and materials. Walls that the original game draws fully transparent (invisible walls) and additive light effects keep their collision but are not drawn. Before, they showed as large black boxes. Following cameras hide other flies right at the lens: within 1.8 units in first person, and in the near half of the camera arm in the chase view. In first person the opponent being aimed at always stays visible. Decorative external GoldSrc models, sounds and other original-engine effects are outside this adapter. [Repository map](https://github.com/TheGlubi/Counterfly/blob/621b4c867cef65703123b8b6081080267d6bc50a/de_dust2_c2/cstrike/maps/de_dust2_cs2.bsp)
 
-### Weapon models
+### First-person weapon
 
-With imported weapon models, attackers carry an AKM rifle and defenders an M4A1. The starter pistol is a Glock-17 and the upgraded pistol a USP. In first person the watched fly's own weapon shows at the lower right. It turns with the view, sways while the fly walks and kicks back when it fires. The models are not in the repository. To add them:
-
-1. Run `py -3 src\fetch_weapons.py data\weapons\source`. It needs a Sketchfab API token in `SKETCHFAB_TOKEN` or in `~/.sketchfab-token` (Sketchfab: Settings → Password & API).
-2. Run `py -3 src\import_weapons.py data\weapons\source data\weapons\weapons.mesh`, or `Setup-Counterfly.cmd`.
-
-The importer turns each model so the barrel points forward and the top faces up. It scales the model to the fly's weapon size and bakes flat colours like the fly model. Without `data/weapons/weapons.mesh`, the game draws its built-in weapon shapes.
-
-All four models are licensed under CC Attribution 4.0:
-
-- [Low-Poly M4a1](https://sketchfab.com/3d-models/low-poly-m4a1-8cab1cbeb82c4396a154f9fc8771417b) by TastyTony
-- [Low-Poly AKM](https://sketchfab.com/3d-models/low-poly-akm-849b7cdf8622487485febc40db89e734) by TastyTony
-- [Glock-17](https://sketchfab.com/3d-models/glock-17-aeb171380b2b490c80aa04b4ee1a9366) by Nikitos (5Nikitos5)
-- [Low-Poly HK USP](https://sketchfab.com/3d-models/low-poly-hk-usp-fea998682de9465087c108ae6bee56fc) by TastyTony
-
-The game changes them: they are reoriented, rescaled and recoloured.
+In first person the watched fly's own weapon shows at the lower right, using the same weapon models the flies carry (credits in [data/weapons/NOTICE.txt](data/weapons/NOTICE.txt)). It turns with the view, sways while the fly walks and kicks back when it fires.
 
 The shared character uses the repository's NeuroMechFly anatomical meshes. The model importer assembles head, thorax, abdomen, eyes, mouthparts and antennae, mirrors the supplied left-side geometry, and fits the wings and articulated limbs to the arena rig. Two hind legs support the body. The front and middle appendages gesture, hold items or tuck. The game uses colored low-poly surfaces. [Repository fly models](https://github.com/TheGlubi/Counterfly/tree/4c684826df0d49618ee56a100bb7bfd7ae220d20/models/fly_lowpoly)
 
 ## Implementation and verification
 
-The round controller and economy live in `src/CounterRound.cs`. Decisions and learning are in `src/CounterPlay.cs`, configuration and map validation in `src/CounterMap.cs`, and map loading in `src/DustMap.cs` and `src/MapMaterials.cs`. The character renderer uses `src/Biped.cs`, `src/FlyModel.cs` and `data/fly-model/fly.mesh`. The native Windows executable is built from `src` using `Build.cmd`.
+The round controller and economy live in `src/CounterRound.cs`. Doomscrolling and the Scroll Lab are in `src/Doomscroll.cs` (personalities, feed, algorithm, effects), `src/DoomArt.cs` (phone and room meshes) and `src/DoomHud.cs` (phone screen, dopamine, lab panel). Decisions and learning are in `src/CounterPlay.cs`, configuration and map validation in `src/CounterMap.cs`, and map loading in `src/DustMap.cs` and `src/MapMaterials.cs`. The character renderer uses `src/Biped.cs`, `src/FlyModel.cs` and `data/fly-model/fly.mesh`. The native Windows executable is built from `src` using `Build.cmd`.
 
 `Validate.cmd` runs the directed Bomb Defusal tests together with the existing control, learning, terrain, equipment and checkpoint checks. `validation/defusal-rules.json` records repeated overtime blocks, full-state replay in three phases and controlled opportunities in which neural decisions completed both interactions. `validation/counter-evaluation.json` records matched shortened Chamber runs. `validation/counter-dust-match.json` records an autonomous shortened match on the supplied map. Its two-round limit and test clocks differ from regulation. Graphics timing and screenshots are in `validation/counter-dust-render.json` and `validation/counter-dust-*.png`.
 

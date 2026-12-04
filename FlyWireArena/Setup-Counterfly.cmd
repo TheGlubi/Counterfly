@@ -18,9 +18,6 @@ if errorlevel 1 goto :failed
 if errorlevel 1 goto :failed
 %COUNTERFLY_PYTHON% src\import_fly_model.py "..\models\fly_lowpoly" "data\fly-model\fly.mesh"
 if errorlevel 1 goto :failed
-rem Optional weapon models: downloaded with src\fetch_weapons.py (needs a Sketchfab API token).
-if exist "data\weapons\source\*.glb" %COUNTERFLY_PYTHON% src\import_weapons.py "data\weapons\source" "data\weapons\weapons.mesh"
-if errorlevel 1 goto :failed
 start "" /wait "%CD%\FlyWireArena.exe" --build-counter-routes
 if errorlevel 1 (
     if exist validation\last-error.txt type validation\last-error.txt

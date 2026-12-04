@@ -1,201 +1,171 @@
-"""Bake downloaded weapon models (.glb) into the game's flat-coloured mesh format (CFF1).
+"""Bake downloaded Counter-Strike 2 weapon .glb models into the arena's low-poly weapon set.
 
-Usage: import_weapons.py data/weapons/source data/weapons/weapons.mesh
+usage: import_weapons.py <dir with *_counter_strike_2.glb> <output dir> [preview.png]
 
-Each model is turned so its barrel points along +x with the top up, scaled to the game's weapon size
-(rifles 2.28 units long, pistols 1.6 before the game's pistol scale) and placed like the built-in
-weapons: bore line near z=.35, grip near x=0. Material base colours are converted to sRGB and lit
-with the same fixed light as the fly model. Textures are not used (these models have none).
+Each weapon is decimated, coloured per triangle from its base-colour texture, turned so the
+muzzle points along +x (z up) and pivoted at the grip. Writes weapons.mesh (CFW1) + NOTICE.txt.
 """
-import json
-import math
-import pathlib
-import struct
-import sys
+import io, json, pathlib, struct, sys
+import numpy as np
+from PIL import Image, ImageDraw
+import fast_simplification
+from scipy.spatial import cKDTree
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
-source, output = map(pathlib.Path, sys.argv[1:])
-# Part name -> (file, length, rear x). Rifles reach from the stock at x=-.96; pistols from the grip.
-WEAPONS = {
-    'm4a1': ('m4a1.glb', 2.28, -.96),
-    'akm': ('akm.glb', 2.28, -.96),
-    'glock17': ('glock17.glb', 1.6, -.45),
-    'usp': ('usp.glb', 1.6, -.45),
+src, out = map(pathlib.Path, sys.argv[1:3])
+preview = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else None
+
+# name -> (display name, in-game length, triangle budget)
+SPEC = {
+    'ak47': ('AK-47', 2.4, 1500), 'm4a1s': ('M4A1-S', 2.4, 1500), 'galil_ar': ('Galil AR', 2.4, 1500),
+    'aug': ('AUG', 2.4, 1500), 'awp': ('AWP', 3.0, 1500), 'g3sg1': ('G3SG1', 2.8, 1500),
+    'm249': ('M249', 2.7, 1800), 'negev': ('Negev', 2.7, 1800), 'mp5sd': ('MP5-SD', 1.9, 1300),
+    'mp7': ('MP7', 1.8, 1200), 'mp9': ('MP9', 1.7, 1200), 'bizon': ('PP-Bizon', 1.9, 1300),
+    'cz75a': ('CZ75-Auto', 1.05, 900), 'deagle': ('Desert Eagle', 1.15, 900), 'dual_elite': ('Dual Berettas', 1.2, 1100),
 }
-COMPONENTS = {5120: 'b', 5121: 'B', 5122: 'h', 5123: 'H', 5125: 'I', 5126: 'f'}
-WIDTH = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
 
+def node_matrix(n):
+    if 'matrix' in n:
+        return np.array(n['matrix'], float).reshape(4, 4).T
+    m = np.eye(4)
+    if 'scale' in n: m = np.diag([*n['scale'], 1]) @ m
+    if 'rotation' in n:
+        x, y, z, w = n['rotation']
+        r = np.array([[1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)], [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)],
+                      [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)]])
+        m = np.block([[r, np.zeros((3, 1))], [np.zeros((1, 3)), 1]]) @ m
+    if 'translation' in n:
+        t = np.eye(4); t[:3, 3] = n['translation']; m = t @ m
+    return m
 
-def read_glb(path):
-    data = path.read_bytes()
-    magic, version, length = struct.unpack_from('<4sII', data)
-    if magic != b'glTF' or version != 2 or length > len(data):
-        raise ValueError(f'{path.name}: not a glTF 2 binary')
-    offset, doc, binary = 12, None, b''
-    while offset + 8 <= length:
-        size, kind = struct.unpack_from('<II', data, offset)
-        chunk = data[offset + 8:offset + 8 + size]
-        if kind == 0x4E4F534A:
-            doc = json.loads(chunk)
-        elif kind == 0x004E4942:
-            binary = chunk
-        offset += 8 + size
-    if doc is None:
-        raise ValueError(f'{path.name}: no JSON chunk')
-    return doc, binary
+def load(path):
+    f = path.read_bytes()
+    jl, = struct.unpack('<I', f[12:16]); j = json.loads(f[20:20+jl])
+    off = 20 + jl; bl, = struct.unpack('<I', f[off:off+4]); blob = f[off+8:off+8+bl]
+    def view(i):
+        v = j['bufferViews'][i]; return blob[v.get('byteOffset', 0):v.get('byteOffset', 0)+v['byteLength']]
+    def acc(i):
+        a = j['accessors'][i]; v = j['bufferViews'][a['bufferView']]
+        dt = {5126: '<f4', 5123: '<u2', 5125: '<u4', 5121: 'u1'}[a['componentType']]
+        n = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}[a['type']]
+        stride = v.get('byteStride') or np.dtype(dt).itemsize * n
+        base = v.get('byteOffset', 0) + a.get('byteOffset', 0)
+        raw = np.frombuffer(blob, np.uint8, count=stride * a['count'], offset=base) if stride != np.dtype(dt).itemsize * n else None
+        if raw is None: return np.frombuffer(blob, dt, count=a['count'] * n, offset=base).reshape(a['count'], n)
+        return np.stack([np.frombuffer(raw[k*stride:k*stride+np.dtype(dt).itemsize*n].tobytes(), dt) for k in range(a['count'])])
+    def texture(mi):
+        bc = j['materials'][mi].get('pbrMetallicRoughness', {}).get('baseColorTexture')
+        if not bc: return None, 0, j['materials'][mi].get('pbrMetallicRoughness', {}).get('baseColorFactor', [.5, .5, .5, 1])
+        img = j['images'][j['textures'][bc['index']]['source']]
+        im = Image.open(io.BytesIO(view(img['bufferView']))).convert('RGB')
+        return np.asarray(im, float), bc.get('texCoord', 0), None
+    P, F, UV, MAT = [], [], [], []
+    mats = {}
+    def walk(ni, parent):
+        n = j['nodes'][ni]; m = parent @ node_matrix(n)
+        if 'mesh' in n:
+            for prim in j['meshes'][n['mesh']]['primitives']:
+                mi = prim.get('material', 0)
+                if mi not in mats: mats[mi] = texture(mi)
+                tex, tc, _ = mats[mi]
+                p = acc(prim['attributes']['POSITION']).astype(float)
+                p = (np.c_[p, np.ones(len(p))] @ m.T)[:, :3]
+                idx = acc(prim['indices']).reshape(-1, 3).astype(np.int64) if 'indices' in prim else np.arange(len(p)).reshape(-1, 3)
+                uv = acc(prim['attributes']['TEXCOORD_%d' % tc]).astype(float) if tex is not None else np.zeros((len(p), 2))
+                base = sum(len(x) for x in P)
+                P.append(p); UV.append(uv); F.append(idx + base); MAT.append(np.full(len(idx), mi))
+        for c in n.get('children', []): walk(c, m)
+    for r in j['scenes'][j.get('scene', 0)]['nodes']: walk(r, np.eye(4))
+    return j, np.vstack(P), np.vstack(UV), np.vstack(F), np.concatenate(MAT), mats
 
+def sample(tex, uv):
+    h, w, _ = tex.shape
+    x = (uv[:, 0] % 1.0) * (w - 1); y = (uv[:, 1] % 1.0) * (h - 1)
+    acc = 0
+    for dx, dy in ((0, 0), (-3, 0), (3, 0), (0, -3), (0, 3)):
+        acc = acc + tex[np.clip((y + dy).astype(int), 0, h-1), np.clip((x + dx).astype(int), 0, w-1)]
+    return acc / 5
 
-def accessor(doc, binary, index):
-    a = doc['accessors'][index]
-    view = doc['bufferViews'][a['bufferView']]
-    fmt = COMPONENTS[a['componentType']]
-    width = WIDTH[a['type']]
-    item = struct.calcsize('<' + fmt) * width
-    stride = view.get('byteStride', item)
-    start = view.get('byteOffset', 0) + a.get('byteOffset', 0)
-    if start + stride * (a['count'] - 1) + item > len(binary):
-        raise ValueError('accessor outside the binary chunk')
-    return [struct.unpack_from('<' + fmt * width, binary, start + i * stride) for i in range(a['count'])]
+def bake(name):
+    j, P, UV, F, MAT, mats = load(src / (name + '_counter_strike_2.glb'))
+    title, length, budget = SPEC[name]
+    # keep the main body: drop detached pieces (dual elite's second pistol, stray parts)
+    _, inv = np.unique(np.round(P, 4), axis=0, return_inverse=True); inv = inv.ravel()
+    fv = inv[F]; nv = inv.max() + 1
+    g = coo_matrix((np.ones(len(F) * 2), (np.r_[fv[:, 0], fv[:, 1]], np.r_[fv[:, 1], fv[:, 2]])), shape=(nv, nv))
+    _, comp = connected_components(g, directed=False); fc = comp[fv[:, 0]]
+    area = np.array([np.ptp(P[F[fc == c]].reshape(-1, 3), axis=0).sum() if (fc == c).any() else 0 for c in range(comp.max() + 1)])
+    keep_c = np.where(area >= (.2 if name == 'm249' else .06) * area.max())[0]
+    keep = np.isin(fc, keep_c)
+    if name == 'dual_elite':   # two pistols side by side along x: keep one
+        cx = P[F][:, :, 0].mean(1); keep = cx < np.median(cx)
+    F, MAT = F[keep], MAT[keep]
+    # glTF is Y-up. Length axis = longer horizontal extent, muzzle = slimmer end.
+    ext = P.max(0) - P.min(0); la = 2 if name == 'dual_elite' else (0 if ext[0] > ext[2] else 2)
+    t = P[:, la]; lo, hi = t.min(), t.max(); span = hi - lo
+    def height(mask): return np.ptp(P[mask, 1]) if mask.any() else 0
+    front_is_hi = height(t > hi - .18 * span) < height(t < lo + .18 * span)
+    fwd = np.zeros(3); fwd[la] = 1 if front_is_hi else -1
+    up = np.array([0, 1., 0]); left = np.cross(up, fwd)
+    R = np.stack([fwd, left, up])             # rows = game x,y,z axes expressed in glTF space
+    G = P @ R.T
+    G *= length / np.ptp(G[:, 0])
+    # pivot: 35% from the back, muzzle height, centred sideways
+    xs = G[:, 0]; x0 = xs.min() + .35 * np.ptp(xs)
+    muz = xs > xs.max() - .1 * np.ptp(xs); z0 = G[muz, 2].mean(); y0 = G[:, 1].mean()
+    G -= [x0, y0, z0]
+    # decimate
+    target = max(0., 1 - budget / len(F))
+    pts, faces = fast_simplification.simplify(G, F.astype(np.int32), target_reduction=target, agg=5)
+    for _ in range(3):
+        if len(faces) <= 1.15 * budget: break
+        pts, faces = fast_simplification.simplify(pts, faces.astype(np.int32), target_reduction=1 - budget / len(faces), agg=7)
+    # colour each new face from the nearest original face
+    cen_old = G[F].mean(1); cen_new = pts[faces].mean(1)
+    _, nn = cKDTree(cen_old).query(cen_new)
+    cols = np.zeros((len(faces), 3))
+    uvf = UV[F].mean(1)
+    for mi, (tex, tc, factor) in mats.items():
+        sel = MAT[nn] == mi
+        if not sel.any(): continue
+        cols[sel] = sample(tex, uvf[nn[sel]]) if tex is not None else np.array(factor[:3]) * 255
+    extras = j['asset'].get('extras', {})
+    # the CS textures are dark metal: lift them so the shapes read in the arena's flat lighting
+    cols = 255 * (np.clip(cols, 0, 255) / 255) ** .6 * .85 + 22
+    return title, pts, faces, np.clip(cols, 0, 255).astype(int), extras
 
+order = list(SPEC)
+records, notes = [], []
+for name in order:
+    title, pts, faces, cols, extras = bake(name)
+    print('%-11s %5d tris' % (name, len(faces)))
+    records.append((name, pts, faces, cols))
+    notes.append('%s (%s): "%s" by %s, %s, %s' % (title, name, extras.get('title', '?'),
+                 extras.get('author', '?').split(' (')[0], extras.get('license', '?').split(' (')[0], extras.get('source', '?')))
 
-def matmul(a, b):
-    return [[sum(a[r][k] * b[k][c] for k in range(4)) for c in range(4)] for r in range(4)]
+out.mkdir(parents=True, exist_ok=True)
+with open(out / 'weapons.mesh', 'wb') as f:
+    f.write(b'CFW1'); f.write(struct.pack('<i', len(records)))
+    for name, pts, faces, cols in records:
+        f.write(name.encode().ljust(24, b'\0')); f.write(struct.pack('<i', len(faces)))
+        for tri, c in zip(faces, cols):
+            for v in tri: f.write(struct.pack('<fff', *pts[v]))
+            f.write(struct.pack('<i', (0xff << 24 | int(c[0]) << 16 | int(c[1]) << 8 | int(c[2])) - (1 << 32)))
+(out / 'NOTICE.txt').write_text(
+    'Weapon models for Counterfly: low-poly bakes (decimated, per-triangle colours from the base texture)\n'
+    'of 3D models by blazitt, licensed CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/).\n'
+    'Changes: decimated, recoloured per triangle, re-oriented and re-scaled. Weapon designs belong to their owner.\n\n'
+    + '\n'.join(notes) + '\n')
 
-
-def local_matrix(node):
-    if 'matrix' in node:
-        m = node['matrix']
-        return [[m[c * 4 + r] for c in range(4)] for r in range(4)]
-    tx, ty, tz = node.get('translation', (0, 0, 0))
-    qx, qy, qz, qw = node.get('rotation', (0, 0, 0, 1))
-    sx, sy, sz = node.get('scale', (1, 1, 1))
-    rot = [[1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw)],
-           [2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw)],
-           [2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy)]]
-    return [[rot[0][0] * sx, rot[0][1] * sy, rot[0][2] * sz, tx],
-            [rot[1][0] * sx, rot[1][1] * sy, rot[1][2] * sz, ty],
-            [rot[2][0] * sx, rot[2][1] * sy, rot[2][2] * sz, tz],
-            [0, 0, 0, 1]]
-
-
-def apply(m, p):
-    return tuple(m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3] for r in range(3))
-
-
-def srgb(linear):
-    v = 1.055 * max(0.0, min(1.0, linear)) ** (1 / 2.4) - .055 if linear > .0031308 else 12.92 * max(0.0, linear)
-    return v
-
-
-def triangles(doc, binary):
-    """World-space triangles with their material's base colour."""
-    out = []
-    identity = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
-    scene = doc.get('scenes', [{}])[doc.get('scene', 0)]
-    stack = [(n, identity) for n in scene.get('nodes', range(len(doc.get('nodes', []))))]
-    while stack:
-        index, parent = stack.pop()
-        node = doc['nodes'][index]
-        world = matmul(parent, local_matrix(node))
-        stack.extend((child, world) for child in node.get('children', []))
-        if 'mesh' not in node:
-            continue
-        for prim in doc['meshes'][node['mesh']]['primitives']:
-            if prim.get('mode', 4) != 4:
-                continue
-            points = [apply(world, p) for p in accessor(doc, binary, prim['attributes']['POSITION'])]
-            ids = [i[0] for i in accessor(doc, binary, prim['indices'])] if 'indices' in prim else list(range(len(points)))
-            material = doc.get('materials', [{}])[prim['material']] if 'material' in prim else {}
-            base = material.get('pbrMetallicRoughness', {}).get('baseColorFactor', [.8, .8, .8, 1])
-            rgb = tuple(srgb(c) for c in base[:3])
-            for k in range(0, len(ids) - 2, 3):
-                out.append(((points[ids[k]], points[ids[k + 1]], points[ids[k + 2]]), rgb))
-    return out
-
-
-def orient(rows, length, rear):
-    """Barrel along +x, top up (+z), right-handed, sized and placed like the built-in weapons."""
-    pts = [p for tri, _ in rows for p in tri]
-    lo = [min(p[i] for p in pts) for i in range(3)]
-    hi = [max(p[i] for p in pts) for i in range(3)]
-    span = [h - l for l, h in zip(lo, hi)]
-    fwd = max(range(3), key=lambda i: span[i])
-    # A gun seen from the side is taller than it is thick: up is the larger of the other two spans.
-    up = max((i for i in range(3) if i != fwd), key=lambda i: span[i])
-
-    def height_at(end):
-        cut = lo[fwd] + span[fwd] * (.12 if end == 0 else .88)
-        slab = [p[up] for p in pts if (p[fwd] <= cut if end == 0 else p[fwd] >= cut)]
-        return (min(slab), max(slab)) if slab else (0, 0)
-
-    low_end, high_end = height_at(0), height_at(1)
-    # The muzzle end is the thinner one.
-    sign_f = 1 if (high_end[1] - high_end[0]) <= (low_end[1] - low_end[0]) else -1
-    muzzle = high_end if sign_f > 0 else low_end
-    # The bore line sits in the upper half: the grip and magazine hang below it.
-    sign_u = 1 if (muzzle[0] + muzzle[1]) / 2 >= (lo[up] + hi[up]) / 2 else -1
-    f = [0, 0, 0]
-    f[fwd] = sign_f
-    u = [0, 0, 0]
-    u[up] = sign_u
-    # The game's frame is x forward, y left, z up: left = up x forward keeps it right-handed.
-    s = [u[1] * f[2] - u[2] * f[1], u[2] * f[0] - u[0] * f[2], u[0] * f[1] - u[1] * f[0]]
-
-    def frame(p):
-        return (sum(p[i] * f[i] for i in range(3)), sum(p[i] * s[i] for i in range(3)), sum(p[i] * u[i] for i in range(3)))
-
-    turned = [(tuple(frame(p) for p in tri), rgb) for tri, rgb in rows]
-    # Straighten a model that is slightly yawed: the turn about the up axis with the narrowest top view.
-    sample = [p for tri, _ in turned for p in tri][::7]
-
-    def width(angle):
-        c, s_ = math.cos(angle), math.sin(angle)
-        ys = [-p[0] * s_ + p[1] * c for p in sample]
-        return max(ys) - min(ys)
-
-    yaw = min((math.radians(d / 2) for d in range(-70, 71)), key=width)
-    c, s_ = math.cos(yaw), math.sin(yaw)
-    turned = [(tuple((p[0] * c + p[1] * s_, -p[0] * s_ + p[1] * c, p[2]) for p in tri), rgb) for tri, rgb in turned]
-    tp = [p for tri, _ in turned for p in tri]
-    tlo = [min(p[i] for p in tp) for i in range(3)]
-    thi = [max(p[i] for p in tp) for i in range(3)]
-    scale = length / (thi[0] - tlo[0])
-    mid_y = (tlo[1] + thi[1]) / 2
-
-    def place(p):
-        return (rear + (p[0] - tlo[0]) * scale, (p[1] - mid_y) * scale, .43 - (thi[2] - p[2]) * scale)
-
-    return [(tuple(place(p) for p in tri), rgb) for tri, rgb in turned], (sign_f, sign_u, 'xyz'[fwd], 'xyz'[up])
-
-
-def cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-
-
-parts = {}
-for name, (file, length, rear) in WEAPONS.items():
-    path = source / file
-    if not path.exists():
-        print(f'{file}: missing, skipped')
-        continue
-    doc, binary = read_glb(path)
-    rows, how = orient(triangles(doc, binary), length, rear)
-    faces = []
-    for (a, b, c), rgb in rows:
-        normal = cross(tuple(y - x for x, y in zip(a, b)), tuple(y - x for x, y in zip(a, c)))
-        size = math.hypot(*normal)
-        if size < 1e-12:
-            continue
-        light = .84 + .20 * sum(v * l for v, l in zip(normal, (.3, .4, .8))) / size
-        # Lift the near-black gunmetal a little so the weapons read against the map.
-        color = sum(min(255, round((34 + 205 * v) * light)) << shift for v, shift in zip(rgb, (16, 8, 0)))
-        faces.append(((a, b, c), color))
-    parts[name] = faces
-    print(f'{name}: {len(faces)} faces, barrel along {"+" if how[0] > 0 else "-"}{how[2]}, top {"+" if how[1] > 0 else "-"}{how[3]}')
-
-output.parent.mkdir(parents=True, exist_ok=True)
-with output.open('wb') as f:
-    f.write(b'CFF1' + struct.pack('<i', len(parts)))
-    for name, rows in parts.items():
-        f.write(name.encode().ljust(24, b'\0') + struct.pack('<i', len(rows)))
-        for face, color in rows:
-            f.write(struct.pack('<9fI', *(v for p in face for v in p), color))
+if preview:
+    W, H = 640, 220; sheet = Image.new('RGB', (W * 3, H * 5), (40, 44, 48))
+    for k, (name, pts, faces, cols) in enumerate(records):
+        im = Image.new('RGB', (W, H), (40, 44, 48)); d = ImageDraw.Draw(im)
+        order_ = np.argsort(pts[faces][:, :, 1].mean(1))[::-1]; s = 190
+        for fi in order_:
+            tri = pts[faces[fi]]
+            d.polygon([(W/2 + p[0] * s, H/2 - p[2] * s) for p in tri], fill=tuple(cols[fi]))
+        d.line([(W/2, 0), (W/2, H)], fill=(255, 0, 0)); d.text((6, 6), name + ' (red line = grip pivot, muzzle right)', fill=(255, 255, 255))
+        sheet.paste(im, ((k % 3) * W, (k // 3) * H))
+    sheet.save(preview)

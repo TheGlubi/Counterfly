@@ -133,6 +133,7 @@ internal sealed class StreetView : IDisposable {
     bool cached;ArenaMap fixedMap;
     public void StaticScenery(ArenaMap map,bool overview,V3 camera,V3 look,double fov,double dx,double dy){
         activeMap=map;if(map==ArenaMap.Dust2){DustMap.Data.Draw(this);return;}
+        if(map==ArenaMap.ScrollRoom){Draw(DoomArt.Room);return;}
         if(hardware!=null){Draw(map==ArenaMap.SmallCity?CityArt.Streets:map==ArenaMap.Trenches?Trench.Ground:CityArt.Disk);
             if(map!=ArenaMap.Chamber){var blocks=map==ArenaMap.Trenches?Trench.Solids:City.Lots;var art=map==ArenaMap.Trenches?Trench.Banks:CityArt.Blocks;
                 for(int i=0;i<blocks.Length;i++)if(BlockVisible(blocks[i]))Draw(art[i]);}return;}

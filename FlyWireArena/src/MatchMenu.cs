@@ -14,10 +14,10 @@ internal sealed partial class Desk{
         Action center=()=>page.Location=new Point(Math.Max(4,(overlay.ClientSize.Width-page.Width)/2),Math.Max(4,(overlay.ClientSize.Height-page.Height)/2));
         overlay.Resize+=(o,e)=>center();center();
         var title=new Label{Text="Choose a map",Font=Ink.Font(22,true),ForeColor=Ink.Text,AutoSize=true,Location=new Point(24,17)};page.Controls.Add(title);
-        string missing;var supplied=CounterMap.Inspect(out missing);bool counter=PreferCounter||options.Mode==ArenaMode.Counterfly;PreferCounter=false;
+        string missing;var supplied=CounterMap.Inspect(out missing);bool counter=PreferCounter||options.Mode==ArenaMode.Counterfly,lab=!PreferCounter&&options.Mode==ArenaMode.ScrollLab;PreferCounter=false;
         Button start=null,settings=null;
-        var modes=new[]{MakeButton("Control Point",()=>{}),MakeButton("Bomb Defusal · 5v5",()=>{})};
-        for(int j=0;j<2;j++){modes[j].SetBounds(412+j*180,17,174,36);page.Controls.Add(modes[j]);}
+        var modes=new[]{MakeButton("Control Point",()=>{}),MakeButton("Bomb Defusal · 5v5",()=>{}),MakeButton("Scroll Lab",()=>{})};
+        for(int j=0;j<3;j++){modes[j].SetBounds(268+j*179,17,174,36);page.Controls.Add(modes[j]);}
         var availability=new Label{Font=Ink.Font(18,true),ForeColor=Ink.Text,Location=new Point(26,105),Size=new Size(750,55),Visible=false};
         page.Controls.Add(availability);
         var cards=new Button[3];var previews=new Bitmap[3];var maps=new[]{ArenaMap.Trenches,ArenaMap.SmallCity,ArenaMap.Chamber};
@@ -45,14 +45,15 @@ internal sealed partial class Desk{
             desc.Text=MapCard.Description(options.Map);
             transfer.Enabled=options.Mode==ArenaMode.CityControlPoint&&session.Latest.Config.Mode==ArenaMode.CityControlPoint&&options.Map!=session.Latest.Config.Map;
             if(start!=null){
-                modes[0].BackColor=counter?Ink.Dark:Ink.Green;modes[1].BackColor=counter?Ink.Green:Ink.Dark;
-                modes[0].ForeColor=counter?Ink.Text:Ink.Dark;modes[1].ForeColor=counter?Ink.Dark:Ink.Text;
-                title.Text=settingsPane.Visible?"Match settings":counter?"Bomb Defusal":"Choose a map";
-                start.Text=counter&&supplied==null?"Unavailable":"Start match";
-                foreach(var card in cards)card.Visible=!counter&&!settingsPane.Visible;
-                availability.Visible=counter&&!settingsPane.Visible;
+                for(int j=0;j<3;j++){bool on=j==(lab?2:counter?1:0);modes[j].BackColor=on?Ink.Green:Ink.Dark;modes[j].ForeColor=on?Ink.Dark:Ink.Text;}
+                title.Text=settingsPane.Visible?"Match settings":lab?"Scroll Lab":counter?"Bomb Defusal":"Choose a map";
+                start.Text=lab?"Open the lab":counter&&supplied==null?"Unavailable":"Start match";
+                foreach(var card in cards)card.Visible=!counter&&!lab&&!settingsPane.Visible;
+                availability.Visible=(counter||lab)&&!settingsPane.Visible;
                 availability.Text=supplied==null?"Map not available":supplied.Name;
-                start.Enabled=!counter||supplied!=null;settings.Enabled=start.Enabled;
+                start.Enabled=!counter||supplied!=null;settings.Enabled=start.Enabled&&!lab;
+                if(lab){availability.Text="Scroll Lab";desc.Text=MapCard.Description(ArenaMap.ScrollRoom)+"   Teal: Locked-in, Doomscroll, Brainrot, One-more, Lurker Fly. Amber: Tryhard, Dopamine, Sigma, Five-min, Comment Fly.";
+                    options.Mode=ArenaMode.ScrollLab;options.Map=ArenaMap.ScrollRoom;options.RoundMap=null;options.Flies=10;}
                 if(counter){desc.Text=supplied==null?missing+"   ·   Requires spawn groups, buy regions, sites A/B and a geometry adapter.":"Five flies per team · autonomous shop · round objective";
                     if(supplied!=null){options.Mode=ArenaMode.Counterfly;options.Map=supplied.Arena;options.RoundMap=supplied;options.Flies=10;}}
             }
@@ -62,17 +63,18 @@ internal sealed partial class Desk{
                 else{options.Mode=ArenaMode.CityControlPoint;options.Flies=12;}refresh();});
             previews[j]=MapCard.Preview(map);card.Image=previews[j];card.TextImageRelation=TextImageRelation.ImageAboveText;
             card.Font=Ink.Font(12,true);card.TextAlign=ContentAlignment.MiddleCenter;card.SetBounds(24+j*256,75,249,188);cards[j]=card;page.Controls.Add(card);}
-        grid.PropertyValueChanged+=(o,e)=>{if(counter){refresh();return;}if(options.Map==ArenaMap.Trenches){options.Mode=ArenaMode.CityControlPoint;options.Flies=12;}
+        grid.PropertyValueChanged+=(o,e)=>{if(counter||lab){refresh();return;}if(options.Map==ArenaMap.Trenches){options.Mode=ArenaMode.CityControlPoint;options.Flies=12;}
             else if(options.Mode==ArenaMode.CityControlPoint){options.Flies=12;if(options.Map==ArenaMap.Chamber)options.Map=ArenaMap.SmallCity;}refresh();};
         settings=MakeButton("Settings",()=>{bool show=!settingsPane.Visible;settingsPane.Visible=show;
             foreach(var c in cards)c.Visible=!show;desc.Visible=!show;title.Text=show?"Match settings":"Choose a map";
-            settings.Text=show?"Back to maps":"Settings";foreach(var m in modes)m.Enabled=!show;availability.Visible=counter&&!show;if(show)settingsPane.BringToFront();else refresh();});
+            settings.Text=show?"Back to maps":"Settings";foreach(var m in modes)m.Enabled=!show;availability.Visible=(counter||lab)&&!show;if(show)settingsPane.BringToFront();else refresh();});
         settings.SetBounds(455,361,143,43);page.Controls.Add(settings);
         start=MakeButton("Start match",()=>{options.Check();session.Reset(options,keep.Checked,clear.Checked,fresh.Checked);Arena.EdgeSamples=quality.SelectedIndex==0?4:0;
-            inspect.Clear();SelectFly(0);if(counter)Arena.Recenter();else Arena.Home();session.Paused=false;exit();});
+            inspect.Clear();SelectFly(lab?1:0);if(counter||lab)Arena.Recenter();else Arena.Home();session.Paused=false;exit();});
         Ink.Primary(start);start.SetBounds(609,361,174,43);page.Controls.Add(start);
-        modes[0].Click+=(o,e)=>{counter=false;if(options.Mode==ArenaMode.Counterfly){options.RoundMap=null;options.Mode=ArenaMode.CityControlPoint;options.Flies=12;options.Map=ArenaMap.Trenches;}refresh();};
-        modes[1].Click+=(o,e)=>{counter=true;refresh();};
+        modes[0].Click+=(o,e)=>{counter=false;if(lab){lab=false;options.Mode=ArenaMode.CityControlPoint;options.Flies=12;options.Map=ArenaMap.Trenches;}if(options.Mode==ArenaMode.Counterfly){options.RoundMap=null;options.Mode=ArenaMode.CityControlPoint;options.Flies=12;options.Map=ArenaMap.Trenches;}refresh();};
+        modes[1].Click+=(o,e)=>{counter=true;lab=false;refresh();};
+        modes[2].Click+=(o,e)=>{counter=false;lab=true;refresh();};
         refresh();start.Focus();
     }
 }

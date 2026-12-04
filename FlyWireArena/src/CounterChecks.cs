@@ -12,7 +12,7 @@ internal static class CounterChecks {
             AttackerSpawns=Enumerable.Range(0,5).Select(i=>Area(-7,(i-2)*1.85,0)).ToArray(),
             DefenderSpawns=Enumerable.Range(0,5).Select(i=>Area(7,(i-2)*1.85,0)).ToArray(),
             BuyRegions=new[]{Area(-7,0,4.9),Area(7,0,4.9)},ObjectiveRegions=new[]{Area(-1,-3,2.3),Area(1,3,2.3)}};
-        return new Settings{Flies=10,Mode=ArenaMode.Counterfly,Map=ArenaMap.Chamber,RoundMap=m,Overtime=false,HalfRounds=1,WinRounds=2,BuyTime=.8,LiveTime=6,SignalTime=2.6,ResultTime=.12,PlantTime=.42,DefuseTime=.6};
+        return new Settings{Doomscrolling=false,Flies=10,Mode=ArenaMode.Counterfly,Map=ArenaMap.Chamber,RoundMap=m,Overtime=false,HalfRounds=1,WinRounds=2,BuyTime=.8,LiveTime=6,SignalTime=2.6,ResultTime=.12,PlantTime=.42,DefuseTime=.6};
     }
     static void TickRules(World w){w.Frame++;w.ResolveRound();}
     static void Live(World w){w.Frame=w.Round.Deadline;w.ResolveRound();Need(w.Round.Phase==RoundPhase.Live,"live phase");}

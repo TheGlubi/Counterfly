@@ -5,8 +5,8 @@ using System.Linq;
 
 namespace FlyWireArena {
 internal static class MapCard {
-    public static string Name(ArenaMap map){return map==ArenaMap.Dust2?"Dust II":map==ArenaMap.Trenches?"Silt Crossing":map==ArenaMap.SmallCity?"Market Square":"Observation Chamber";}
-    public static string Description(ArenaMap map){return map==ArenaMap.Trenches?"Recessed timber walks rise to one muddy crossing. Two outer lanes connect the team bases.":map==ArenaMap.SmallCity?"Shopfront alleys and open boulevards meet at the market square.":"A round observation floor for food competition and contact matches.";}
+    public static string Name(ArenaMap map){return map==ArenaMap.ScrollRoom?"Scroll Lab":map==ArenaMap.Dust2?"Dust II":map==ArenaMap.Trenches?"Silt Crossing":map==ArenaMap.SmallCity?"Market Square":"Observation Chamber";}
+    public static string Description(ArenaMap map){return map==ArenaMap.ScrollRoom?"Ten flies, ten big phones. Pick a fly and train its algorithm: like, skip, search, binge or touch grass. What it learns follows it into Bomb Defusal.":map==ArenaMap.Trenches?"Recessed timber walks rise to one muddy crossing. Two outer lanes connect the team bases.":map==ArenaMap.SmallCity?"Shopfront alleys and open boulevards meet at the market square.":"A round observation floor for food competition and contact matches.";}
     public static Bitmap Preview(ArenaMap map){
         var bmp=new Bitmap(220,110);
         using(var g=Graphics.FromImage(bmp))using(var render=new StreetView()){
@@ -27,6 +27,7 @@ internal sealed partial class ArenaView {
             System.Windows.Forms.TextRenderer.DrawText(g,text,font,new Rectangle(x,y,w,h),color,
             System.Windows.Forms.TextFormatFlags.HorizontalCenter|System.Windows.Forms.TextFormatFlags.VerticalCenter|System.Windows.Forms.TextFormatFlags.NoPadding);
         if(s.Round!=null){DrawCounterHud(g,s);return;}
+        if(cfg.Mode==ArenaMode.ScrollLab){DrawLabHud(g,s);return;}
         if(control){
             FillRect(g,bg,mid,16,width,72);int side=width/3;
             FillRect(g,Ink.Green,mid,16,side,3);FillRect(g,Ink.Amber,mid+width-side,16,side,3);

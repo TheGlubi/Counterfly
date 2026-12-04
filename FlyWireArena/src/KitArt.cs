@@ -1,7 +1,9 @@
 ﻿using System;
+using System.Collections.Generic;
 namespace FlyWireArena {
 internal static class KitArt {
     static readonly Mesh[,] held=new Mesh[3,13];
+    static readonly Dictionary<string,Mesh> skinned=new Dictionary<string,Mesh>();
     static readonly Mesh[] stowed={Mount(true,true),Mount(false,true)};
     static readonly Mesh[] pickups={GroundTool(false),GroundTool(true)};
     static Mesh GroundTool(bool heavy){
@@ -27,65 +29,52 @@ internal static class KitArt {
         }
         int k=Math.Max(0,Math.Min(12,6+(int)Math.Round(pitch*12/Math.PI)));
         int model=sample.Round!=null&&sample.Round.Flies[i].Gear!=2?2:(int)b.Weapon;
-        // Bomb Defusal with imported models: attackers carry the AKM, defenders the M4A1; the starter pistol
-        // is the Glock-17 and the upgraded one the USP. Without data/weapons/weapons.mesh the built-in shapes stay.
-        int kind=-1;
-        if(sample.Round!=null){var gear=sample.Round.Flies[i].Gear;kind=gear==2?(b.Team==sample.Round.Attack?1:0):gear==1?3:gear==0?2:-1;}
-        Mesh shape=null;
-        if(kind>=0&&Part(Imported[kind])!=null){
-            if(imported[kind,k]==null){var m=new Mesh();foreach(var tri in Part(Imported[kind]))
-                m.Add(new Triangle(new V3(.27+tri.A.X,.73+tri.A.Y,.40+tri.A.Z),new V3(.27+tri.B.X,.73+tri.B.Y,.40+tri.B.Z),new V3(.27+tri.C.X,.73+tri.C.Y,.40+tri.C.Z),tri.Color));
-                imported[kind,k]=Turn(m,k,kind>=2?.59:1);}
-            shape=imported[kind,k];
-        }else{
-            if(held[model,k]==null)held[model,k]=Turn(Mount(b.Weapon==ToolKind.RPG,false),k,model==2?.59:1);
-            shape=held[model,k];
+        string skin=WeaponSkins.For(i,sample.Round!=null,sample.Round!=null?sample.Round.Flies[i].Gear:2,sample.Round!=null?sample.Round.Number:0,b.Weapon==ToolKind.RPG);
+        Mesh skinMesh=skin!=null?Skinned(skin,k):null;
+        if(skinMesh==null&&held[model,k]==null){
+            var m=Mount(b.Weapon==ToolKind.RPG,false);double angle=(k-6)*Math.PI/12;
+            Func<V3,V3> rotate=v=>{double x=v.X-.27,z=v.Z-.75;double size=model==2?.59:1;return new V3(size*(x*Math.Cos(angle)-z*Math.Sin(angle)),size*(v.Y-.73),size*(x*Math.Sin(angle)+z*Math.Cos(angle)));};
+            for(int j=0;j<m.Count;j++){var tri=m[j];tri.A=rotate(tri.A);tri.B=rotate(tri.B);tri.C=rotate(tri.C);m[j]=tri;}
+            held[model,k]=m;
         }
         if(b.Has(b.Weapon==ToolKind.RPG?ToolKind.Rifle:ToolKind.RPG))street.Fly(stowed[(int)b.Weapon],p,i,lean,squash,lift+.74);
         toolPose.X=origin.X;toolPose.Y=origin.Y;toolPose.Z=origin.Z*squash+p.Z*(1-squash)+lift;toolPose.Angle=yaw;
-        street.Fly(shape,toolPose,i,handle,1,0);
+        street.Fly(skinMesh??held[model,k],toolPose,i,handle,1,0);
     }
-    // A weapon in mount coordinates, pitched to aim step k (6 = level) about its bore and scaled.
-    static Mesh Turn(Mesh m,int k,double size){
-        double angle=(k-6)*Math.PI/12;
-        Func<V3,V3> rotate=v=>{double x=v.X-.27,z=v.Z-.75;return new V3(size*(x*Math.Cos(angle)-z*Math.Sin(angle)),size*(v.Y-.73),size*(x*Math.Sin(angle)+z*Math.Cos(angle)));};
-        for(int j=0;j<m.Count;j++){var tri=m[j];tri.A=rotate(tri.A);tri.B=rotate(tri.B);tri.C=rotate(tri.C);m[j]=tri;}
-        return m;
+    // a skin turned to one of 13 pitch steps (like the procedural weapons), cached
+    static Mesh Skinned(string skin,int k){
+        string key=skin+k;Mesh m;if(skinned.TryGetValue(key,out m))return m;
+        var src=WeaponSkins.Get(skin);if(src==null)return null;
+        double angle=(k-6)*Math.PI/12,c=Math.Cos(angle),s=Math.Sin(angle);m=new Mesh();
+        Func<V3,V3> turn=v=>new V3(v.X*c-v.Z*s,v.Y,v.X*s+v.Z*c);
+        for(int j=0;j<src.Count;j++){var t=src[j];m.Add(new Triangle(turn(t.A),turn(t.B),turn(t.C),t.Color));}
+        skinned[key]=m;return m;
     }
-    // First-person view model, as in a tactical shooter: the watched fly's own weapon at the lower right of
+    // First-person view model, as in a tactical shooter: the watched fly's own weapon skin at the lower right of
     // the view, pitched with the camera, swaying while the fly walks and kicking back while it fires.
-    static readonly Mesh[,] viewModels=new Mesh[4,25];
+    static readonly Dictionary<string,Mesh> viewModels=new Dictionary<string,Mesh>();
     static readonly Body viewPose=new Body();
     internal static void ViewModel(StreetView street,Sample s,int i,V3 eye,V3 look,double time){
         if(s.Round==null||i<0||i>=s.Bodies.Length)return;
-        var b=s.Bodies[i];var fly=s.Round.Flies[i];if(b.Out||b.Spent||fly.Working)return;
-        int kind=fly.Gear==2?(b.Team==s.Round.Attack?1:0):fly.Gear==1?3:fly.Gear==0?2:-1;
-        var part=kind>=0?Part(Imported[kind]):null;if(part==null)return;
+        var b=s.Bodies[i];var fly=s.Round.Flies[i];if(b.Out||b.Spent||fly.Working||fly.Gear<0)return;
+        string skin=WeaponSkins.For(i,true,fly.Gear,s.Round.Number,false);var src=WeaponSkins.Get(skin);if(src==null)return;
         double dx=look.X-eye.X,dy=look.Y-eye.Y,dz=look.Z-eye.Z,yaw=Math.Atan2(dy,dx),pitch=Math.Atan2(dz,Math.Sqrt(dx*dx+dy*dy));
         int k=Math.Max(0,Math.Min(24,(int)Math.Round((pitch+1.3)/2.6*24)));
-        if(viewModels[kind,k]==null){
-            double e=k*2.6/24-1.3,size=kind>=2?.11:.14,ce=Math.Cos(e),se=Math.Sin(e);
-            Func<V3,V3> place=v=>{double f=.40+size*v.X,l=-.15+size*v.Y,u=-.15+size*(v.Z-.35);return new V3(f*ce-u*se,l,f*se+u*ce);};
-            var m=new Mesh();foreach(var tri in part)m.Add(new Triangle(place(tri.A),place(tri.B),place(tri.C),tri.Color));
-            viewModels[kind,k]=m;
+        string key=skin+"/"+k;Mesh m;
+        if(!viewModels.TryGetValue(key,out m)){
+            double low=double.MaxValue,high=double.MinValue;
+            foreach(var t in src)foreach(var v in new[]{t.A,t.B,t.C}){low=Math.Min(low,v.X);high=Math.Max(high,v.X);}
+            // Rifles about .34 long, pistols .2, with the grip (the skin's pivot) low at the right of the view.
+            double size=(fly.Gear==2?.34:.2)/Math.Max(.01,high-low),e=k*2.6/24-1.3,ce=Math.Cos(e),se=Math.Sin(e);
+            Func<V3,V3> place=v=>{double f=.33+size*v.X,l=-.15+size*v.Y,u=-.19+size*v.Z;return new V3(f*ce-u*se,l,f*se+u*ce);};
+            m=new Mesh();foreach(var t in src)m.Add(new Triangle(place(t.A),place(t.B),place(t.C),t.Color));
+            viewModels[key]=m;
         }
         bool walking=fly.Moving&&b.Flight==FlightState.Grounded;
         double kick=b.Handling==ToolState.Firing?.035:0,bob=walking?.012*Math.Sin(time*9):0,sway=walking?.008*Math.Sin(time*4.5):0;
         viewPose.X=eye.X-kick*Math.Cos(yaw)-sway*Math.Sin(yaw);viewPose.Y=eye.Y-kick*Math.Sin(yaw)+sway*Math.Cos(yaw);
         viewPose.Z=eye.Z+bob-.75;viewPose.Angle=yaw;
-        street.Fly(viewModels[kind,k],viewPose,i,0,1,.75);
-    }
-    static readonly string[] Imported={"m4a1","akm","glock17","usp"};
-    static readonly Mesh[,] imported=new Mesh[4,13];
-    static System.Collections.Generic.Dictionary<string,Mesh> weaponParts;static bool weaponsRead;
-    // Imported weapon models (src/import_weapons.py), or null when they are missing or unreadable.
-    internal static Mesh Part(string name){
-        if(!weaponsRead){
-            weaponsRead=true;
-            try{string path=Files.PathOf("data/weapons/weapons.mesh");if(System.IO.File.Exists(path))weaponParts=FlyModel.ReadParts(path);}
-            catch(Exception){weaponParts=null;}
-        }
-        Mesh mesh;return weaponParts!=null&&weaponParts.TryGetValue(name,out mesh)?mesh:null;
+        street.Fly(m,viewPose,i,0,1,.75);
     }
     static void Add(Mesh mesh,bool heavy,double y,double z,double scale,bool stowed){
         Func<double,double,double,V3> p=(x,dy,dz)=>new V3((stowed?-.47:.27)+x*scale,y+dy*scale,z+(dz+(stowed?-.19*x:0))*scale);
