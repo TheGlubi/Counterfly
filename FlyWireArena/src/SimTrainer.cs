@@ -273,7 +273,7 @@ Batches are saved under experiments/ and open in the game's Training panel too."
             if(r.Phase==RoundPhase.Planted)for(int i=0;i<10;i++){
                 var b=w.Bodies[i];if(b.Out||w.Attacks(i))continue;var f=r.Flies[i];defenceSamples++;
                 double d=Math.Sqrt((b.X-r.X)*(b.X-r.X)+(b.Y-r.Y)*(b.Y-r.Y));
-                string what=f.Working?"defusing":b.Action=="Clearing the site"?"clearing the site (fighting at the bomb)":d>3?(f.Moving?"on the way to the bomb":"stuck away from the bomb - "+f.Route.Status):
+                string what=f.Working?"defusing":b.Action=="Clearing the site"?"clearing the site (fighting at the bomb)":d>3?(f.Air>0&&f.Air<4?"flying to the bomb - "+b.Action.ToLowerInvariant():f.Moving?"walking to the bomb":"stuck away from the bomb - "+f.Route.Status):
                     w.MayWork(i,r.Site)?"could defuse, did not start":b.Flight!=FlightState.Grounded?"at the bomb, not on the ground":
                     b.Handling!=ToolState.Ready?"at the bomb, busy with weapon ("+b.Handling+")":f.Moving?"at the bomb, still moving":"at the bomb, no clear access";
                 int n;defence.TryGetValue(what,out n);defence[what]=n+1;

@@ -22,6 +22,9 @@ public sealed class RoundFly {
     // Patrol on Dust II after reaching the goal: route point + 1 being walked to (0 = none), until when, the
     // goal it belongs to, a short hold between points and the time spent at the goal without seeing an enemy.
     public int Patrol,PatrolUntil,HoldUntil,Idle;public double PatrolX,PatrolY;
+    // Retake flight after a plant: 0 none, 1 climbing, 2 flying over the map, 3 landing, 4 landed. Cruise altitude,
+    // landing point beside the bomb, and when a defender with no clear flight path may look for one again.
+    public int Air,AirRetry,AirStalled;public double AirZ,AirX,AirY;
     public double WorkX,WorkY,WorkZ;
     public string LastPurchase="";
     public string Decision="Waiting";
@@ -86,7 +89,7 @@ internal sealed partial class World {
             var p=(Attacks(i)?Config.RoundMap.AttackerSpawns:Config.RoundMap.DefenderSpawns)[i%5];
             b.X=p.X;b.Y=p.Y;b.Z=Ground(p.X,p.Y,p.Z);b.Angle=Math.Atan2(-p.Y,-p.X);Refill(b);Brains[i].ResetTransient();Roster[i].ClearReadings();
             if(half){f.Credits=overtime?Config.OvertimeCredits:Config.StartingCredits;f.Sidearm=-1;f.Armor=0;f.HasRifle=f.Boost=false;}
-            f.Route=new MovementTask();f.Contribution=0;f.RoundKills=0;Array.Clear(f.DamageTo,0,10);Array.Clear(f.HitsTo,0,10);f.KnockedBy=-1;f.LastEnemy=-1;f.LastPurchase="";f.SiteChosen=false;f.Patrol=f.PatrolUntil=f.HoldUntil=f.Idle=0;
+            f.Route=new MovementTask();f.Contribution=0;f.RoundKills=0;Array.Clear(f.DamageTo,0,10);Array.Clear(f.HitsTo,0,10);f.KnockedBy=-1;f.LastEnemy=-1;f.LastPurchase="";f.SiteChosen=false;f.Patrol=f.PatrolUntil=f.HoldUntil=f.Idle=0;f.Air=f.AirRetry=f.AirStalled=0;
             f.Sidearm=Math.Max(0,f.Sidearm);f.Gear=f.HasRifle?2:f.Sidearm;
             f.PrimaryLoaded=Config.RifleMagazine;f.PrimaryReserve=Config.RifleReserve;
             f.SideLoaded=Math.Min(8,Config.RifleMagazine);f.SideReserve=3*f.SideLoaded;

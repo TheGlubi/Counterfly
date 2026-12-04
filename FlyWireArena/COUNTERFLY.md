@@ -58,15 +58,15 @@ The existing FlyWire-derived network runs separately for each fly. [FlySim](COUN
 
 On Dust II a fly that reaches its site keeps moving. It walks between nearby points and stops briefly to hold an angle, or to shoot, because standing flies aim better. After 12 to 21 seconds at the site without seeing an enemy, an attacker moves to the bomb carrier's site. Defenders hold their sites until the plant, so both stay covered. Some flies stay put because their task needs it: the bomb carrier, an attacker going for a dropped bomb, and defenders at a planted bomb. In a 200-second sample of live rounds, the flies stood still 51% of the time before this change and 28% after it. A quarter of the remaining standing time is short stops to aim or hold an angle.
 
-After a plant, defenders run to the bomb at full walking speed. At the usual pace, a rotation between the two sites took longer than the 40-second bomb timer. Within 6 units of the bomb, a defender who sees an attacker stops and fights. This applies while the time left is more than enough for the defuse. A defender already at the bomb starts defusing as before. 700 simulated seconds on Dust II (`CounterflySim watch 700`):
+After a plant, a defender more than 9 units from the bomb flies there. It climbs straight up to the lowest height from which it can fly level over the roofs to the bomb, flies there at 1.5 times walking speed and drops down beside it. Each defender aims for its own spot on a small ring around the bomb, so they do not land on each other. If no straight flight is possible (for example under a roof or an arch), the defender walks and tries again every 1.5 seconds. If something blocks the flight, it walks instead. Closer defenders run to the bomb at full walking speed. Within 6 units of the bomb, a defender who sees an attacker stops and fights, while the time left is more than enough for the defuse. 700 simulated seconds on Dust II (`CounterflySim watch 700`):
 
 | | Flies | Plants | Defuses |
 |---|---|---:|---:|
 | Before these changes | older flies | 6 | 1 |
-| Interim rules | newer flies | 6 | 2 |
-| Final rules | newest flies (in the repository) | 6 | 0 |
+| Walking only, final rules | newest flies (in the repository) | 6 | 0 |
+| Retake flight | newest flies (in the repository) | 7 | 5 |
 
-The interim rules also let a defender start defusing only when no attacker was in sight. That rule was removed because it broke the controlled-defuse validation check. The runs used different flies, so the table does not isolate the effect of the rules. With the final rules, defenders spent 70% of the time after a plant on the way to the bomb and 30% stuck on routes (replanning, waiting for takeoff, landing). None reached the bomb in time. Defusing is still not solved.
+Walking only, defenders spent 70% of the time after a plant on the way to the bomb and 30% stuck on routes. None reached the bomb in time. With the retake flight, the time after a plant splits into climbing (23%), flying (28%), descending at the bomb (22%), walking (12%) and defusing (11%). Defenders started 11 defuses; 3 ended because the defender was knocked out. Defenders won 6 of the 8 rounds, so the retake may now be too strong. Flying is steered by these rules, not by the fly's brain.
 
 The default learning profile gives each participant +1 or −1 for the round and +3 or −3 for the match. The actor gets +0.2 for a completed plant or defuse. Confirmed contact contributes at most +0.12 per round. Buying and repeatedly starting an interaction pay no learning reward. Shop credits, learning signals and manually applied interventions are separate.
 

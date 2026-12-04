@@ -89,6 +89,7 @@ internal sealed partial class World {
         }
         if(f.Working&&MayWork(i,f.Site)){f.Route.Status="Interacting";f.Route.Reason="";f.Route.Command=f.Route.Delta=0;b.Speed=0;f.Moving=false;b.Action=Round.Phase==RoundPhase.Planted?"Defusing":"Activating";return;}
         CancelWork(i);
+        if(IsDust&&RetakeFlight(i))return;
         var goal=Destination(i);double beforeX=b.X,beforeY=b.Y;
         bool arrived=ReachedGround(b,goal),hold=false;
         var waypoint=new V3(b.X,b.Y,b.Z);
@@ -125,6 +126,59 @@ internal sealed partial class World {
         f.Route.Command=b.Speed;
         FlyStep(i);Move3D(b,Math.Cos(b.Angle)*b.Speed*Dt,Math.Sin(b.Angle)*b.Speed*Dt);
         double travel=Math.Sqrt((b.X-beforeX)*(b.X-beforeX)+(b.Y-beforeY)*(b.Y-beforeY));b.Distance+=travel;f.Route.Delta=travel;if(Math.Abs(b.Speed)>.3&&travel<.005)f.Route.BlockedTicks++;f.Moving=travel>.00001;
+    }
+    // Retake flight: after a plant, a defender far from the bomb flies there instead of walking the ground routes.
+    // It climbs straight up, flies level over the roofs at 1.5 times walking speed and drops down beside the bomb.
+    // False when the fly walks this tick (close to the bomb, no clear flight path, or the flight is over).
+    const double RetakeFlightRange=9,RetakeFlightPace=1.5;
+    bool RetakeFlight(int i){
+        var r=Round;var b=Bodies[i];var f=r.Flies[i];
+        if(r.Phase!=RoundPhase.Planted||Attacks(i)||f.Air>=4)return false;
+        var map=DustMap.Data;double dx=f.AirX-b.X,dy=f.AirY-b.Y,flat=Math.Sqrt(dx*dx+dy*dy);
+        if(f.Air==0){
+            double bomb=Math.Sqrt((r.X-b.X)*(r.X-b.X)+(r.Y-b.Y)*(r.Y-b.Y));
+            if(bomb<RetakeFlightRange||Frame<f.AirRetry||b.Flight==FlightState.TakingOff)return false;
+            f.AirRetry=Frame+Steps(1.5);
+            // Landing points on a ring around the bomb, a different start per fly so they do not land on each other.
+            for(int k=0;k<9;k++){
+                double a=(i+k)*Math.PI/4,radius=k==8?0:.85;
+                double x=r.X+radius*Math.Cos(a),y=r.Y+radius*Math.Sin(a),z=map.Floor(x,y,r.Z+.5);
+                if(Math.Abs(z-r.Z)>.5)continue;
+                double level=map.FlightLevel(new V3(b.X,b.Y,b.Z),new V3(x,y,z),Ceiling);
+                if(level<=0)continue;
+                f.Air=1;f.AirZ=level;f.AirX=x;f.AirY=y;f.AirStalled=0;break;
+            }
+            if(f.Air==0)return false;
+            dx=f.AirX-b.X;dy=f.AirY-b.Y;flat=Math.Sqrt(dx*dx+dy*dy);
+        }
+        double beforeX=b.X,beforeY=b.Y;
+        // The flight is steered here, not by the brain's random takeoffs and landings.
+        b.NextFlight=Frame+25;f.Route.Crossing=0;f.Route.Status="Flying to the bomb";f.Route.Reason="";
+        f.Patrol=0;b.Speed=0;
+        if(f.Air==1){
+            if(b.Flight==FlightState.Grounded||b.Flight==FlightState.Landing){if(b.Flight==FlightState.Grounded)b.Takeoffs++;b.Flight=FlightState.TakingOff;}
+            b.AltitudeGoal=f.AirZ;b.Action="Taking off for the bomb";
+            if(b.Z>=f.AirZ-.2&&b.Flight!=FlightState.TakingOff)f.Air=2;
+        }
+        if(f.Air==2){
+            b.AltitudeGoal=f.AirZ;b.Action="Flying to the bomb";
+            double angle=Math.Atan2(dy,dx);b.Angle+=Clamp(City.Wrap(angle-b.Angle),-.20,.20);
+            double speed=Config.WalkSpeed*RetakeFlightPace;
+            b.Speed=Math.Min(speed,flat/Dt)*Math.Max(0,Math.Cos(angle-b.Angle));
+            if(flat<.15)f.Air=3;
+        }
+        if(f.Air==3){
+            b.Speed=0;b.Action="Landing at the bomb";
+            if(b.Flight==FlightState.Grounded)f.Air=4;else b.Flight=FlightState.Landing;
+        }
+        f.Route.Command=b.Speed;
+        FlyStep(i);Move3D(b,Math.Cos(b.Angle)*b.Speed*Dt,Math.Sin(b.Angle)*b.Speed*Dt);
+        double travel=Math.Sqrt((b.X-beforeX)*(b.X-beforeX)+(b.Y-beforeY)*(b.Y-beforeY));b.Distance+=travel;f.Route.Delta=travel;f.Moving=travel>.00001;
+        // Something in the way (a fly, an unexpected edge): give up the flight and walk, or plan a new one later.
+        if(f.Air==2&&b.Speed>.3&&travel<.005){if(++f.AirStalled>Steps(1)){f.Air=0;b.AltitudeGoal=b.Z;}}else f.AirStalled=0;
+        if((f.Air==1||f.Air==2)&&b.Flight==FlightState.Landing)f.Air=0;
+        if(f.Air==4){b.Action="At site";}
+        return f.Air!=4;
     }
     // Who patrols its goal instead of standing on it: everyone in the live round except an attacker that
     // carries or fetches the bomb, and after the plant the attackers guarding it (defenders must defuse).

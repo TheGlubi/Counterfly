@@ -110,6 +110,21 @@ internal sealed partial class DustMap {
         }
         return 0;
     }
+    // Lowest altitude for a straight flight from a to b: climb straight up at a, fly level, drop straight down at b.
+    // 0 when there is none below the ceiling, for example when a roof or arch is above either point.
+    internal double FlightLevel(V3 a,V3 b,double ceiling){
+        if(!Fits(b.X,b.Y,b.Z))return 0;
+        for(double z=Math.Max(a.Z,b.Z)+1;z+FlightClearance<=ceiling;z+=1.3){
+            foreach(var offset in Offsets){
+                var start=new V3(a.X+offset.X,a.Y+offset.Y,a.Z+.21);
+                var end=new V3(b.X+offset.X,b.Y+offset.Y,b.Z+.21);
+                // A blocked column stays blocked higher up.
+                if(Ray(start,new V3(start.X,start.Y,z+FlightClearance))<1||Ray(end,new V3(end.X,end.Y,z+FlightClearance))<1)return 0;
+            }
+            if(DirectRoute(new Body{X=a.X,Y=a.Y,Z=z,Flight=FlightState.Airborne},new V3(b.X,b.Y,z)))return z;
+        }
+        return 0;
+    }
     internal double CrossingAltitude(int site,int node){return routes.Value.Altitude[site][node];}
     internal bool DirectRoute(Body body,V3 end){
         var start=new V3(body.X,body.Y,body.Z);
