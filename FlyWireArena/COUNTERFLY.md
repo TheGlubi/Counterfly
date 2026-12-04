@@ -4,7 +4,7 @@ Double-click **Play Bomb Defusal** to open Dust II and follow a fly. From **FlyW
 
 ## Watching
 
-**Previous**, **Next**, or the fly-name button selects a participant. **F** switches between following and overview, **R** recenters the camera, and the wheel zooms. **Space** pauses the simulation, including the neural model and the round clock. The camera still works while paused. **Fly controls** adjusts the selected fly's modeled appetitive or stress/arousal input. **Training** runs matches and compares saved learners. **Advanced** contains state, policy and diagnostic controls.
+**Previous**, **Next**, or the fly-name button selects a participant. **F** switches between following and overview, **R** recenters the camera, and the wheel zooms. **V** switches to first person: the camera sits in the fly's head and turns to the opponent it aims at. Dragging looks around and **R** recenters. The crosshair opens up while the fly walks or flies, because its shots are less accurate then. A white hit marker shows when the fly lands a hit, and the screen edges flash red when it is hit. A knocked-out fly falls back to the chase camera. **Space** pauses the simulation, including the neural model and the round clock. The camera still works while paused. **Fly controls** adjusts the selected fly's modeled appetitive or stress/arousal input. **Training** runs matches and compares saved learners. **Advanced** contains state, policy and diagnostic controls.
 
 The match HUD follows the watched fly, in the layout of a round-based tactical shooter:
 
@@ -13,6 +13,7 @@ The match HUD follows the watched fly, in the layout of a round-based tactical s
 - **Top right:** kill feed (who knocked out whom, with which weapon). Lines with the watched fly have a red frame.
 - **Bottom left:** health and armor, the defuse kit, the fly's kills / knockouts and what it is doing. **Bottom right:** weapon, loaded / reserve rounds and the inventory (rifle, pistol, bite, bomb, kit).
 - **Centre:** banners for match start, switching sides, GO, bomb planted and the round winner, plus a progress bar while the fly plants or defuses.
+- **Damage report:** at the end of each round, and for six seconds after the watched fly is knocked out, a table under the banner lists every opponent with the damage the fly dealt and took that round, in how many hits. **KO** marks who knocked out whom.
 
 **B** opens the buy menu for the watched fly: **1** Pistols, **2** Rifles, **3** Equipment, then the number of the item (**0** goes back, **Esc** or **B** closes; rows can also be clicked). It uses the same rules as the flies' own shop: only during buy time, inside the team's buy zone, on the ground, with enough money. Greyed items say why they cannot be bought. A purchase shows as "(you)" in the fly's last choice and in the event history. Hold **Tab** or press **Scores** for the scoreboard. It also opens when the match ends. Each team's flies are sorted by score (2 points per knockout, plant and defuse) with money, kills, deaths, MVP stars, equipment and health. A round strip shows who won each round and how: ✕ elimination, clock = time ran out, bomb = it went off, kit = defused. Click a row to watch that fly. The round MVP is the defuser, the planter of a bomb that went off, or else the winning fly with the most knockouts that round.
 
@@ -37,13 +38,42 @@ Before planting, a live-clock timeout or elimination of all attackers gives defe
 
 The existing FlyWire-derived network runs separately for each fly. [FlySim](COUNTERFLY-SIM.md) steps it natively with results identical to the managed step. A game-specific encoder maps public site direction, role, remaining time, personal inventory, balance, legal shop actions and locally visible opportunities into the existing six sensory channels. Neural readouts and each fly's seeded random stream drive purchases, site selection and contextual interaction requests. The game controller validates requests, follows routes, applies collisions and counts uninterrupted interaction time.
 
+On Dust II a fly that reaches its site keeps moving. It walks between nearby points and stops briefly to hold an angle, or to shoot, because standing flies aim better. After 12 to 21 seconds at the site without seeing an enemy, an attacker moves to the bomb carrier's site. Defenders hold their sites until the plant, so both stay covered. Some flies stay put because their task needs it: the bomb carrier, an attacker going for a dropped bomb, and defenders at a planted bomb. In a 200-second sample of live rounds, the flies stood still 51% of the time before this change and 28% after it. A quarter of the remaining standing time is short stops to aim or hold an angle.
+
+After a plant, defenders run to the bomb at full walking speed. At the usual pace, a rotation between the two sites took longer than the 40-second bomb timer. Within 6 units of the bomb, a defender who sees an attacker stops and fights. This applies while the time left is more than enough for the defuse. A defender already at the bomb starts defusing as before. Same flies and seed, 700 simulated seconds on Dust II (`CounterflySim watch 700`):
+
+| | Plants | Defuses |
+|---|---:|---:|
+| Before | 6 | 1 |
+| After (interim version) | 6 | 2 |
+
+The "After" run still had one more rule: a defender started defusing only when no attacker was in sight. That rule was then removed because it broke the controlled-defuse validation check. The final rules have not been measured yet. Defenders still spend most of the time after a plant on the way to the bomb.
+
 The default learning profile gives each participant +1 or −1 for the round and +3 or −3 for the match. The actor gets +0.2 for a completed plant or defuse. Confirmed contact contributes at most +0.12 per round. Buying and repeatedly starting an interaction pay no learning reward. Shop credits, learning signals and manually applied interventions are separate.
 
 Full Bomb Defusal checkpoints use `FWA-COUNTER-2`. They include individual neural and random state, participant identities, the current economy, clock, inventory and objective. Policy-only imports use `counterfly-defusal-policy-2` and discard incomplete eligibility traces. Control Point continues to use its own profiles and save formats. Its twelve participants, timed pickups, central RPG and mid-match respawns are covered by the original regression checks.
 
 ## Map and characters
 
-The game loads the existing local Dust II arena with the map author's spawn areas, buy regions, two site volumes, brush collision and textures. Navigation uses walkable surface samples. The adapter renders the map geometry and materials. Decorative external GoldSrc models, sounds and other original-engine effects are outside this adapter. [Repository map](https://github.com/TheGlubi/Counterfly/blob/621b4c867cef65703123b8b6081080267d6bc50a/de_dust2_c2/cstrike/maps/de_dust2_cs2.bsp)
+The game loads the existing local Dust II arena with the map author's spawn areas, buy regions, two site volumes, brush collision and textures. Navigation uses walkable surface samples. The adapter renders the map geometry and materials. Walls that the original game draws fully transparent (invisible walls) and additive light effects keep their collision but are not drawn. Before, they showed as large black boxes. Following cameras hide other flies right at the lens: within 1.8 units in first person, and in the near half of the camera arm in the chase view. In first person the opponent being aimed at always stays visible. Decorative external GoldSrc models, sounds and other original-engine effects are outside this adapter. [Repository map](https://github.com/TheGlubi/Counterfly/blob/621b4c867cef65703123b8b6081080267d6bc50a/de_dust2_c2/cstrike/maps/de_dust2_cs2.bsp)
+
+### Weapon models
+
+With imported weapon models, attackers carry an AKM rifle and defenders an M4A1. The starter pistol is a Glock-17 and the upgraded pistol a USP. In first person the watched fly's own weapon shows at the lower right. It turns with the view, sways while the fly walks and kicks back when it fires. The models are not in the repository. To add them:
+
+1. Run `py -3 src\fetch_weapons.py data\weapons\source`. It needs a Sketchfab API token in `SKETCHFAB_TOKEN` or in `~/.sketchfab-token` (Sketchfab: Settings → Password & API).
+2. Run `py -3 src\import_weapons.py data\weapons\source data\weapons\weapons.mesh`, or `Setup-Counterfly.cmd`.
+
+The importer turns each model so the barrel points forward and the top faces up. It scales the model to the fly's weapon size and bakes flat colours like the fly model. Without `data/weapons/weapons.mesh`, the game draws its built-in weapon shapes.
+
+All four models are licensed under CC Attribution 4.0:
+
+- [Low-Poly M4a1](https://sketchfab.com/3d-models/low-poly-m4a1-8cab1cbeb82c4396a154f9fc8771417b) by TastyTony
+- [Low-Poly AKM](https://sketchfab.com/3d-models/low-poly-akm-849b7cdf8622487485febc40db89e734) by TastyTony
+- [Glock-17](https://sketchfab.com/3d-models/glock-17-aeb171380b2b490c80aa04b4ee1a9366) by Nikitos (5Nikitos5)
+- [Low-Poly HK USP](https://sketchfab.com/3d-models/low-poly-hk-usp-fea998682de9465087c108ae6bee56fc) by TastyTony
+
+The game changes them: they are reoriented, rescaled and recoloured.
 
 The shared character uses the repository's NeuroMechFly anatomical meshes. The model importer assembles head, thorax, abdomen, eyes, mouthparts and antennae, mirrors the supplied left-side geometry, and fits the wings and articulated limbs to the arena rig. Two hind legs support the body. The front and middle appendages gesture, hold items or tuck. The game uses colored low-poly surfaces. [Repository fly models](https://github.com/TheGlubi/Counterfly/tree/4c684826df0d49618ee56a100bb7bfd7ae220d20/models/fly_lowpoly)
 

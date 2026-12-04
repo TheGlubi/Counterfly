@@ -69,7 +69,7 @@ internal sealed partial class ArenaView : Control {
             else if(moving&&!Follow){panX+=dx;panY+=dy;}drag=e.Location;Invalidate();};
         MouseWheel+=(o,e)=>{ZoomView(Math.Pow(1.15,e.Delta/120.0));};
     }
-    public void Home(){panX=panY=0;yaw=-.24;tilt=.82;zoom=1;Follow=false;Invalidate();}
+    public void Home(){panX=panY=0;yaw=-.24;tilt=.82;zoom=1;Follow=false;FirstPerson=false;Invalidate();}
     protected override void OnPaint(PaintEventArgs e){
         base.OnPaint(e);if(Width<=0||Height<=0)return;var snap=Session.Latest;Selected=Math.Min(Selected,snap.Bodies.Length-1);
         Timing.Enter();street.Window=Handle;

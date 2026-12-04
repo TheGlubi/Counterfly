@@ -6,6 +6,8 @@ namespace FlyWireArena {
 internal sealed class MapMaterials : IDisposable {
     internal sealed class Material {
         public int Width,Height;public int[] Pixels;
+        /// <summary>Flag 2 in the file: faces of entities the original game renders fully transparent, such as invisible walls.</summary>
+        public bool Hidden;
         public List<Vertex> Pending=new List<Vertex>();
         public Vertex[] Batch;
     }
@@ -23,7 +25,7 @@ internal sealed class MapMaterials : IDisposable {
             Items=new Material[total];
             for(int i=0;i<total;i++){
                 var m=Items[i]=new Material{Width=reader.ReadInt32(),Height=reader.ReadInt32()};
-                bool masked=reader.ReadInt32()!=0;
+                int flag=reader.ReadInt32();bool masked=flag==1;m.Hidden=flag==2;
                 if(m.Width<1||m.Height<1||m.Width>4096||m.Height>4096)throw new InvalidDataException("Invalid texture size.");
                 var indices=reader.ReadBytes(m.Width*m.Height);var palette=reader.ReadBytes(768);
                 m.Pixels=new int[indices.Length];
@@ -31,7 +33,13 @@ internal sealed class MapMaterials : IDisposable {
             }if(reader.ReadInt32()!=faces)throw new InvalidDataException("Mismatched map materials.");
         }catch{Dispose();throw;}
     }
-    public void Add(V3 a,V3 b,V3 c){var m=Items[reader.ReadInt32()];m.Pending.Add(new Vertex(reader,a));m.Pending.Add(new Vertex(reader,b));m.Pending.Add(new Vertex(reader,c));}
+    /// <summary>Reads the next face's material. False when the face is hidden and must not be drawn.</summary>
+    public bool Add(V3 a,V3 b,V3 c){
+        int index=reader.ReadInt32();if(index<0||index>=Items.Length)throw new InvalidDataException("Invalid material index.");
+        var m=Items[index];var va=new Vertex(reader,a);var vb=new Vertex(reader,b);var vc=new Vertex(reader,c);
+        if(m.Hidden)return false;
+        m.Pending.Add(va);m.Pending.Add(vb);m.Pending.Add(vc);return true;
+    }
     public void Finish(){foreach(var m in Items){m.Batch=m.Pending.ToArray();m.Pending=null;}Dispose();}
     public void Dispose(){reader.Dispose();}
 }

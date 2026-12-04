@@ -53,7 +53,7 @@ internal sealed partial class ArenaView {
         FillRect(g,bg,16,sy,Math.Min(Width-32,380),94);
         FillRect(g,b.Team==1?Ink.Amber:Ink.Green,16,sy,4,94);
         Ink.Label(g,Ink.FlyName(Selected,b.Team),subtitle,Ink.Text,33,sy+9);
-        Ink.Label(g,(Follow?"Following":"Overview")+" · "+(b.Out?"Out":b.Flight==FlightState.Grounded?"Grounded":"Flying")+" · "+cond,small,Ink.Muted,33,sy+39);
+        Ink.Label(g,(Follow&&FirstPerson?"First person":Follow?"Following":"Overview")+" · "+(b.Out?"Out":b.Flight==FlightState.Grounded?"Grounded":"Flying")+" · "+cond,small,Ink.Muted,33,sy+39);
         string status=b.Spent?"Empty · contact":b.Handling==ToolState.Ready?"":b.Handling.ToString();
         string gear=b.Spent?"Unarmed — Bite":!b.Has(b.Weapon)?"Drawing "+(b.Has(ToolKind.RPG)?"RPG":"Rifle"):
             b.Weapon+"   Loaded "+b.Loaded+"   Reserve "+b.Stock+"   "+status;

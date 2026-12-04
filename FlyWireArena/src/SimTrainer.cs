@@ -17,10 +17,13 @@ internal static class SimTrainer {
 
   CounterflySim                  train: curriculum, short-match gate, then 3 full matches
   CounterflySim train N          the same with N full matches (1-50)
+  CounterflySim teach [minutes]  quick lesson (default 20 min): show the flies how to play, then short practice matches
+  CounterflySim full N           only N full matches (1-50) from the game's current flies, no curriculum or gate
   CounterflySim resume           continue the last batch (Ctrl+C stops cleanly at any time)
   CounterflySim status           show the last batch
   CounterflySim evaluate         last batch against its starting flies, 8 frozen matches
   CounterflySim install          put the last batch's flies into the game (keeps a backup)
+  CounterflySim watch [seconds]  how much of the live rounds the game's flies spend standing, and why
   CounterflySim bench [seconds]  speed of FlySim and of the managed step on the same match
 
   --cores N   use at most N logical processors (default: all of them)
@@ -43,10 +46,15 @@ Batches are saved under experiments/ and open in the game's Training panel too."
         try{
             switch(command){
                 case "train":{int n=3;if(rest.Count>1&&(!int.TryParse(rest[1],out n)||n<1||n>50))return Fail("train takes a match count from 1 to 50");return Train(n);}
+                case "full":{int n=2;if(rest.Count>1&&(!int.TryParse(rest[1],out n)||n<1||n>50))return Fail("full takes a match count from 1 to 50");return Train(n,true);}
+                case "teach":{double m=20;if(rest.Count>1&&(!double.TryParse(rest[1],NumberStyles.Float,CultureInfo.InvariantCulture,out m)||m<5||m>600))return Fail("teach takes minutes from 5 to 600");return Teach(m);}
+                case "replay-defuse":{int n;if(rest.Count<2||!int.TryParse(rest[1],out n)||n<15||n>24)return Fail("replay-defuse takes a defuse episode from 15 to 24");
+                    var g=Load();var job=new TrainingRun(g,Folder());new CounterCurriculum(job).ReplayDefuse(n);Console.WriteLine("Written to "+job.FileAt("defuse-replay-"+(3019+37*n)+".json"));return 0;}
                 case "resume":return Resume();
                 case "status":return Status();
                 case "evaluate":return Evaluate();
                 case "install":return Install();
+                case "watch":{double s=120;if(rest.Count>1&&!double.TryParse(rest[1],NumberStyles.Float,CultureInfo.InvariantCulture,out s))return Fail("watch takes simulated seconds");return WatchMotion(Math.Max(10,Math.Min(1800,s)));}
                 case "bench":{double s=20;if(rest.Count>1&&!double.TryParse(rest[1],NumberStyles.Float,CultureInfo.InvariantCulture,out s))return Fail("bench takes simulated seconds");return Bench(Math.Max(1,Math.Min(600,s)));}
                 default:Console.WriteLine(Usage);return 2;
             }
@@ -108,13 +116,28 @@ Batches are saved under experiments/ and open in the game's Training panel too."
         return folder;
     }
 
-    static int Train(int matches){
+    static int Train(int matches,bool fullOnly=false){
         var g=Load();var w=Watched(g);w.Config.Learning=true;
         var job=new TrainingRun(g,TrainingRun.NewFolder());
         job.Prepare(w,matches,600,true);
+        if(fullOnly){string batch=job.FileAt("batch.json");var state=Files.Read<BatchState>(batch);state.SkipCurriculum=true;Files.JsonFile(batch,state);}
         Files.Atomic(LastBatch,f=>{var b=Encoding.UTF8.GetBytes(job.Folder);f.Write(b,0,b.Length);});
         Console.WriteLine("New batch: {0}",job.Folder);
-        Console.WriteLine("Curriculum of 24 short episodes, the frozen short-match gate, then {0} full {1} if the gate passes.",matches,matches==1?"match":"matches");
+        if(fullOnly)Console.WriteLine("{0} full {1} from the game's current flies, without the curriculum.",matches,matches==1?"match":"matches");
+        else Console.WriteLine("Curriculum of 24 short episodes, the frozen short-match gate, then {0} full {1} if the gate passes.",matches,matches==1?"match":"matches");
+        return Watch(job,true);
+    }
+    // Demonstrations first (buying, planting, defusing shown by a teacher on the practice map), then short
+    // Dust II practice matches, first to 3 rounds, started only while the time budget lasts.
+    static int Teach(double minutes){
+        var g=Load();var w=Watched(g);w.Config.Learning=true;
+        var job=new TrainingRun(g,TrainingRun.NewFolder());
+        job.Prepare(w,10,600,true);
+        string batch=job.FileAt("batch.json");var state=Files.Read<BatchState>(batch);
+        state.Teach=true;state.ShortRounds=3;state.WallBudget=minutes*60;Files.JsonFile(batch,state);
+        Files.Atomic(LastBatch,f=>{var b=Encoding.UTF8.GetBytes(job.Folder);f.Write(b,0,b.Length);});
+        Console.WriteLine("New batch: {0}",job.Folder);
+        Console.WriteLine("Lesson of about {0:0} minutes: 24 demonstrations (buying, planting, defusing), then Dust II practice matches to 3 round wins until the time is up.",minutes);
         return Watch(job,true);
     }
     static int Resume(){
@@ -186,7 +209,7 @@ Batches are saved under experiments/ and open in the game's Training panel too."
             var batch=Read<BatchState>("batch.json");
             count=batch==null?0:batch.Matches.Count;
             if(!first)for(int i=Math.Max(0,matches);i<count;i++){var m=batch.Matches[i];
-                lines.Add(string.Format("  full match {0}  {1}  {2:0} sim s in {3:0} s",i+1,Plain(m.Result),m.Sim,m.Wall));}
+                lines.Add(string.Format("  {0} {1}  {2}  {3:0} sim s in {4:0} s",batch.ShortRounds>0?"practice match":"full match",i+1,Plain(m.Result),m.Sim,m.Wall));}
             matches=count;
             return lines;
         }
@@ -200,7 +223,8 @@ Batches are saved under experiments/ and open in the game's Training panel too."
         if(File.Exists(gate)){var s=Files.Read<CurriculumComparison>(gate);
             Console.WriteLine("Short-match gate: {0} improved, {1} tied, {2} worse - {3}.",s.Better,s.Unchanged,s.Worse,s.ReadyForFull?"passed":"not passed");}
         var state=Files.Read<BatchState>(Path.Combine(folder,"batch.json"));
-        if(state.Completed>0)Console.WriteLine("{0} full {1} trained. Compare with: CounterflySim evaluate   Use in the game: CounterflySim install",state.Completed,state.Completed==1?"match":"matches");
+        if(state.Completed>0&&state.ShortRounds>0)Console.WriteLine("{0} practice {1} trained. Use in the game: CounterflySim install",state.Completed,state.Completed==1?"match":"matches");
+        else if(state.Completed>0)Console.WriteLine("{0} full {1} trained. Compare with: CounterflySim evaluate   Use in the game: CounterflySim install",state.Completed,state.Completed==1?"match":"matches");
         else if(File.Exists(Path.Combine(folder,"candidate.fwpolicy")))Console.WriteLine("The curriculum's flies are saved as provisional: CounterflySim install puts them in the game anyway.");
         Console.WriteLine("Files: "+folder);
     }
@@ -228,6 +252,49 @@ Batches are saved under experiments/ and open in the game's Training panel too."
         return 0;
     }
 
+    // The game's current flies, frozen, on Dust II: how much of the live rounds they spend standing, and why.
+    static int WatchMotion(double seconds){
+        var g=Load();var w=Watched(g);w.Config.Learning=false;
+        var counts=new Dictionary<string,int>();int samples=0,moving=0;
+        var defence=new Dictionary<string,int>();int defenceSamples=0,starts=0,finished=0,knocked=0,broken=0;
+        var working=new bool[10];int defuses=0;
+        var clock=Stopwatch.StartNew();
+        while(!w.Ended&&w.Sim<seconds){
+            w.Step();
+            var r=w.Round;
+            // After a plant: what each living defender is doing, and how defuse attempts end.
+            for(int i=0;i<10;i++){
+                bool now=r.Flies[i].Working&&r.Phase==RoundPhase.Planted;
+                if(now&&!working[i])starts++;
+                if(!now&&working[i]&&r.Defuses==defuses){if(w.Bodies[i].Out)knocked++;else if(r.Phase==RoundPhase.Planted)broken++;}
+                working[i]=now;
+            }
+            finished+=r.Defuses-defuses;defuses=r.Defuses;
+            if(r.Phase==RoundPhase.Planted)for(int i=0;i<10;i++){
+                var b=w.Bodies[i];if(b.Out||w.Attacks(i))continue;var f=r.Flies[i];defenceSamples++;
+                double d=Math.Sqrt((b.X-r.X)*(b.X-r.X)+(b.Y-r.Y)*(b.Y-r.Y));
+                string what=f.Working?"defusing":b.Action=="Clearing the site"?"clearing the site (fighting at the bomb)":d>3?(f.Moving?"on the way to the bomb":"stuck away from the bomb - "+f.Route.Status):
+                    w.MayWork(i,r.Site)?"could defuse, did not start":b.Flight!=FlightState.Grounded?"at the bomb, not on the ground":
+                    b.Handling!=ToolState.Ready?"at the bomb, busy with weapon ("+b.Handling+")":f.Moving?"at the bomb, still moving":"at the bomb, no clear access";
+                int n;defence.TryGetValue(what,out n);defence[what]=n+1;
+            }
+            if(r.Phase!=RoundPhase.Live&&r.Phase!=RoundPhase.Planted)continue;
+            for(int i=0;i<10;i++){
+                var b=w.Bodies[i];if(b.Out)continue;var f=r.Flies[i];samples++;
+                if(f.Moving&&f.Route.Delta>.004){moving++;continue;}
+                string why=f.Working?"interacting":b.Action=="At site"?"arrived at its goal":b.Action=="Holding an angle"||b.Action=="Aiming"?b.Action.ToLowerInvariant()+" (short stop)":w.Brains[i].Signal.Sum()<=.025?"quiet brain":
+                    b.Action=="Withdraw"?"withdrawing":b.Target>=0&&b.Loaded>0?"fighting":f.Route.Status;
+                int n;counts.TryGetValue(why,out n);counts[why]=n+1;
+            }
+        }
+        Console.WriteLine("Dust II, game's current flies, {0:0} simulated seconds in {1:0} s, rounds {2}, score {3}-{4}.",w.Sim,clock.Elapsed.TotalSeconds,w.Round.Number,w.Round.Score[0],w.Round.Score[1]);
+        Console.WriteLine("Alive fly time in live rounds: {0:0}% moving.",100.0*moving/Math.Max(1,samples));
+        foreach(var kv in counts.OrderByDescending(k=>k.Value))Console.WriteLine("  standing - {0,-28} {1,5:0.0}%",Plain(kv.Key),100.0*kv.Value/Math.Max(1,samples));
+        Console.WriteLine("Rounds: {0} (E elimination, T time, B bomb went off, D defused, after the winning team 0/1). Plants {1}, defuses {2}.",w.Round.History,w.Round.Activations,w.Round.Defuses);
+        Console.WriteLine("Defuses: {1} completed. Fly attempts (several defenders can defuse at once): {0} started, {2} ended by a knockout, {3} broken off.",starts,finished,knocked,broken);
+        foreach(var kv in defence.OrderByDescending(k=>k.Value))Console.WriteLine("  after the plant, defender - {0,-44} {1,5:0.0}%",Plain(kv.Key),100.0*kv.Value/Math.Max(1,defenceSamples));
+        return 0;
+    }
     // The same seeded match twice: FlySim brains, then managed brains. Same state at the end, or it says so.
     static int Bench(double seconds){
         var g=Load();int frames=(int)Math.Round(seconds/World.Dt);

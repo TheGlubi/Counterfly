@@ -12,6 +12,9 @@ Windows: double-click **Train Counterfly.cmd**, or run it from a terminal with a
 | Command | What it does |
 |---|---|
 | `train [N]` | New batch: curriculum, gate, then N full matches if the gate passes (default 3) |
+| `teach [minutes]` | Quick lesson (default 20 minutes). The 24 curriculum episodes run first as demonstrations: a teacher completes every legal purchase, plant and defuse, and the flies learn from what they were shown. No gate follows. Then the flies play Dust II practice matches to 3 round wins, with no overtime. A new match starts only while time is left |
+| `watch [seconds]` | The game's flies, frozen, on Dust II: how much of the live rounds they spend standing, and why |
+| `full [N]` | New batch of N full matches (default 2) from the game's current flies, without the curriculum and its gate |
 | `resume` | Continue the last batch. **Ctrl+C** stops after the current world step and saves |
 | `status` | Results of the last batch |
 | `evaluate` | The last batch against its starting flies, in 8 frozen matches |

@@ -32,7 +32,9 @@ internal sealed partial class DustMap {
             var buckets=new Dictionary<long,Tile>();int faces=Count(r,1000000);
             string materialPath=Path.ChangeExtension(path,".materials");if(File.Exists(materialPath))materials=new MapMaterials(materialPath,faces);
             for(int i=0;i<faces;i++){
-                var a=Vector(r);var b=Vector(r);var c=Vector(r);int color=r.ReadInt32();if(materials!=null)materials.Add(a,b,c);
+                var a=Vector(r);var b=Vector(r);var c=Vector(r);int color=r.ReadInt32();
+                // Faces the original game never draws (invisible walls) keep their collision but get no art.
+                if(materials!=null&&!materials.Add(a,b,c))continue;
                 int x=(int)Math.Floor((a.X+b.X+c.X)/48),y=(int)Math.Floor((a.Y+b.Y+c.Y)/48);long key=Key(x,y);Tile tile;
                 if(!buckets.TryGetValue(key,out tile)){tile=new Tile{Bounds=new Lot(a.X,a.Y,0,0,a.Z,0){Base=a.Z}};buckets.Add(key,tile);}
                 var bounds=tile.Bounds;

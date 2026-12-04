@@ -91,7 +91,8 @@ internal sealed partial class World {
     }
     void Tag(ArenaShot shot,int j,double power,double[] damage,int[] hits,double[] gain){
         if(IsCounter&&damage[j]+Bodies[j].Damage<Config.DamageLimit){
-            Round.Flies[j].LastEnemy=shot.Owner;Round.Flies[shot.Owner].Contribution+=Math.Min(power*(Round.Flies[j].Shield?.5:1),Config.DamageLimit-Bodies[j].Damage-damage[j]);
+            double dealt=Math.Min(power*(Round.Flies[j].Shield?.5:1),Config.DamageLimit-Bodies[j].Damage-damage[j]);
+            Round.Flies[j].LastEnemy=shot.Owner;Round.Flies[shot.Owner].Contribution+=dealt;Round.Flies[shot.Owner].Dealt(j,dealt);
         }
         CreditDamage(j,shot.Credit,Math.Min(power,Config.DamageLimit-Bodies[j].Damage-damage[j]));damage[j]+=power;hits[j]++;Bodies[shot.Owner].Hits++;
         var owner=Bodies[shot.Owner];

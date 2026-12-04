@@ -79,8 +79,10 @@ internal sealed partial class ArenaView {
     readonly StreetView street=new StreetView();readonly Body equipmentPose=new Body();
     internal readonly ChaseRig Rig=new ChaseRig();
     readonly Stopwatch renderClock=Stopwatch.StartNew();double lastRender;
-    public void Recenter(){Follow=true;Rig.Recenter();Invalidate();}
-    public void Orbit(double dx,double dy){if(Follow)Rig.Orbit(dx,dy);else {yaw+=dx;tilt=World.Clamp(tilt+dy,.18,1.49);}Invalidate();}
+    public void Recenter(){Follow=true;Rig.Recenter();lookYaw=lookPitch=0;Invalidate();}
+    public void Orbit(double dx,double dy){var now=Session.Latest;
+        if(Follow&&FirstPerson&&Selected<now.Bodies.Length&&!now.Bodies[Selected].Out)Look(dx*.8,dy*.8);
+        else if(Follow)Rig.Orbit(dx,dy);else {yaw+=dx;tilt=World.Clamp(tilt+dy,.18,1.49);}Invalidate();}
     public void ZoomView(double factor){if(Follow)Rig.Zoom(1/factor);else zoom=World.Clamp(zoom*factor,.55,5);Invalidate();}
     static Color TeamColor(int team){return Color.FromArgb(Mesh.RGB(team==0?CityArt.A:CityArt.B));}
     readonly Dictionary<int,Mesh> rings=new Dictionary<int,Mesh>();Mesh pointArt;ArenaMap paintedMap;ArenaMode paintedMode;double paintedRadius;int paintedZone;
@@ -96,8 +98,16 @@ internal sealed partial class ArenaView {
     void DrawStreets(Graphics g,Sample s){
         bool trench=s.Config.Map==ArenaMap.Trenches,city=s.Config.Map==ArenaMap.SmallCity,control=s.Config.Mode==ArenaMode.CityControlPoint;
         var positions=DisplayPoses(s);Body selected=positions[Selected];double now=renderClock.Elapsed.TotalSeconds;
-        if(Follow){
-            Rig.Update(selected,Selected,city,Math.Min(.1,Math.Max(.001,now-lastRender)),trench,s.Config.Map==ArenaMap.Dust2);
+        bool fp=false;V3 fpEye=new V3(),fpLook=new V3();double frameTime=Math.Min(.1,Math.Max(.001,now-lastRender));
+        // Following cameras hide other flies right at the lens: within 1.8 units in first person, and in the chase
+        // view anywhere in the near half of the camera arm, where they would cover the watched fly.
+        V3 camera=new V3();bool close=false;double hide=1.8;
+        if(Follow&&FirstPerson&&FirstPersonEye(s,positions,frameTime,out fpEye,out fpLook)){
+            fp=true;Rig.Focus=new V3(selected.X,selected.Y,selected.Z+1.34);camera=fpEye;close=true;
+            street.Begin(Width,Height,fpEye,fpLook,FirstPersonFov);street.StaticScenery(s.Config.Map,false,fpEye,fpLook,FirstPersonFov,0,0);
+        }else if(Follow){
+            Rig.Update(selected,Selected,city,frameTime,trench,s.Config.Map==ArenaMap.Dust2);camera=Rig.Eye;close=true;
+            hide=World.Clamp(.55*City.Distance(Rig.Eye,Rig.Focus),1.8,5);
             street.Begin(Width,Height,Rig.Eye,Rig.Focus,.91);street.StaticScenery(s.Config.Map,false,Rig.Eye,Rig.Focus,.91,0,0);
         }else{
             double fit=(s.Config.Map==ArenaMap.Dust2?2.5:city?1:trench?.75:.33)*Math.Max(101,148/Math.Max(1,(double)Width/Height)),d=fit/zoom;
@@ -125,13 +135,16 @@ internal sealed partial class ArenaView {
             street.Draw(markers);
         }
         KitArt.DrawPickups(street,s);KitArt.Effects(street,s,DisplayLagSeconds);
-        for(int i=0;i<s.Bodies.Length;i++){if(s.Bodies[i].Out)continue;
+        for(int i=0;i<s.Bodies.Length;i++){if(s.Bodies[i].Out||fp&&i==Selected)continue;
             int tint=(control||s.Round!=null)?(s.Bodies[i].Team==0?CityArt.A:CityArt.B):Ink.Accent[i%12].ToArgb();
             int key=(tint&0xffffff)|(i==Selected?1<<24:0);Mesh ring;
             if(!rings.TryGetValue(key,out ring)){ring=new Mesh();ring.Ring(.07,.06,.98,.98,.032,0x5c5146);
                 ring.Ring(0,0,i==Selected?1.35:1.06,i==Selected?.09:.045,.050,tint);rings[key]=ring;}
             street.Fly(ring,positions[i],i,0,1,Math.Min(0,s.Bodies[i].LocalGround-positions[i].Z));}
-        for(int i=0;i<s.Bodies.Length;i++){var b=s.Bodies[i];int down=s.Frame-b.DownAt;if(b.Out&&(down<0||down>14))continue;
+        var culled=new bool[s.Bodies.Length];
+        for(int i=0;i<s.Bodies.Length;i++){var b=s.Bodies[i];int down=s.Frame-b.DownAt;if(b.Out&&(down<0||down>14)||fp&&i==Selected)continue;
+            // In first person the opponent being aimed at always stays visible; behind the fly, anything at the lens goes.
+            if(close&&i!=Selected&&!(fp&&i==s.Bodies[Selected].Target)&&City.Distance(camera,new V3(positions[i].X,positions[i].Y,positions[i].Z+1.0))<hide){culled[i]=true;continue;}
             Func<int,int,double> pulse=(stamp,span)=>World.Clamp(1-(s.Frame-stamp)/(double)span);
             double tag=pulse(b.TaggedAt,9),hit=pulse(b.StruckAt,11),returned=pulse(b.ReturnedAt,15);
             double lean=.40*tag-.31*hit+.032*b.VerticalSpeed,squash=b.Out?Math.Max(.08,1-down/14.0):1-.17*hit-.32*returned;
@@ -142,6 +155,7 @@ internal sealed partial class ArenaView {
             double handle=b.Handling==ToolState.Switching||b.Handling==ToolState.Reloading?.13*Math.Sin((s.Time-DisplayLagSeconds)*6):0;
             KitArt.Equipment(street,equipmentPose,positions,s,i,lean,squash,lift,handle);
             if(b.Team>=0)street.Fly(CityArt.Badges[b.Team],positions[i],i,lean,squash,lift+.71);}
+        if(fp)KitArt.ViewModel(street,s,Selected,fpEye,fpLook,s.Time-DisplayLagSeconds);
         Timing.BeginPresent();street.Present(g,ClientSize);Timing.EndPresent();if(BodyTargets.Length!=s.Bodies.Length){BodyTargets=new RectangleF[s.Bodies.Length];nameTargets=new Rectangle[s.Bodies.Length];}
         if(s.Round!=null)for(int k=0;k<2;k++){var site=s.Config.RoundMap.ObjectiveRegions[k];PointF point;
             double h=s.Config.Map==ArenaMap.Dust2?DustMap.Data.Floor(site.X,site.Y,site.Z):s.Config.Map==ArenaMap.Trenches?Landscape.Height(site.X,site.Y):0;
@@ -156,6 +170,7 @@ internal sealed partial class ArenaView {
         }
         for(int order=0;order<s.Bodies.Length;order++){int i=(order+Selected)%s.Bodies.Length;var b=positions[i];PointF pt;
             BodyTargets[i]=RectangleF.Empty;nameTargets[i]=Rectangle.Empty;
+            if(fp&&i==Selected||culled[i])continue;
             if(!s.Bodies[i].Out){
                 PointF body;double size;
                 if(street.BodyMarker(new V3(b.X,b.Y,b.Z+.85),ClientSize,out body,out size)){
@@ -173,6 +188,7 @@ internal sealed partial class ArenaView {
             using(var brush=new SolidBrush(i==Selected?col:Ink.Dark))g.FillRectangle(brush,r);
             System.Windows.Forms.TextRenderer.DrawText(g,id,small,r,i==Selected?Ink.Dark:col,System.Windows.Forms.TextFormatFlags.HorizontalCenter|System.Windows.Forms.TextFormatFlags.VerticalCenter|System.Windows.Forms.TextFormatFlags.NoPadding);
         }
+        if(fp)DrawFirstPersonOverlay(g,s);
         DrawMatchHud(g,s);
     }
 }

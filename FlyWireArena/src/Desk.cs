@@ -154,7 +154,7 @@ internal sealed partial class Desk : Form {
         timer.Interval=16;timer.Tick+=(o,e)=>UpdateUi();Shown+=(o,e)=>{UpdateUi();Arena.Focus();timer.Start();if(OpenMenuAtStart)Setup();};FormClosed+=(o,e)=>{timer.Stop();commands.Dispose();EndTraining();session.Dispose();};
     }
     internal void SpectatorKey(KeyEventArgs e){if(!Arena.Focused)return;
-            if(e.KeyCode==Keys.Space&&!batchRunning)TogglePause();else if(e.KeyCode==Keys.F)ToggleChase();else if(e.KeyCode==Keys.R)Arena.Recenter();
+            if(e.KeyCode==Keys.Space&&!batchRunning)TogglePause();else if(e.KeyCode==Keys.F)ToggleChase();else if(e.KeyCode==Keys.V)Arena.ToggleFirstPerson();else if(e.KeyCode==Keys.R)Arena.Recenter();
             else if(e.KeyCode==Keys.OemOpenBrackets||e.KeyCode==Keys.OemCloseBrackets)SwitchFly(e.KeyCode==Keys.OemOpenBrackets?-1:1);
             else if(e.KeyCode==Keys.B)Arena.ToggleBuy();else if(e.KeyCode==Keys.Tab)Arena.ShowScores(true);
             else if(e.KeyCode==Keys.Escape&&Arena.CloseBuy()){}

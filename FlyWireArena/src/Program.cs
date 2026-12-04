@@ -65,6 +65,7 @@ internal static class Program {
                 }
                 if(check&&args[0]=="--dust-render")desk.OnCycle=new DustCheck(session).Render;
                 if(check&&args[0]=="--counter-render")desk.OnCycle=new CounterProbe(session).Cycle;
+                if(check&&args[0]=="--first-person-render")desk.OnCycle=new FirstPersonProbe(session).Cycle;
                 if(!check&&!session.World.IsCounter)desk.RestoreBatch();
                 desk.OpenMenuAtStart=!check && Array.IndexOf(args,"--watch")<0;
                 if(check&&(args[0]=="--city-gui-check"||args[0]=="--trench-gui-check"))desk.OnCycle=new CityProbe(session).Cycle;

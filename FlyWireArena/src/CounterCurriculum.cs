@@ -25,13 +25,16 @@ public sealed class CurriculumComparison {
 }
 internal sealed class CounterCurriculum {
     readonly TrainingRun job;
-    public CounterCurriculum(TrainingRun job){this.job=job;}
+    /// <summary>Only show the flies how to play: run the 24 episodes and keep what they learned, without the
+    /// movement/shop and objective gates or the frozen short-match comparison.</summary>
+    readonly bool showOnly;
+    public CounterCurriculum(TrainingRun job,bool showOnly=false){this.job=job;this.showOnly=showOnly;}
     public string StatePath{get{return job.FileAt("curriculum.json");}}
     internal bool Bootstrap(PolicyFile reference){
         var state=File.Exists(StatePath)?Files.Read<CurriculumState>(StatePath):new CurriculumState();
         if(state.Version!=1)throw new InvalidDataException("Unknown curriculum version.");
         if(state.Evaluated){job.Status=state.Stage;return state.ReadyForFull;}
-        if(state.Next>=4&&(state.MovementPasses<state.RequiredMovement||state.ShopPasses<state.RequiredShops)){
+        if(!showOnly&&state.Next>=4&&(state.MovementPasses<state.RequiredMovement||state.ShopPasses<state.RequiredShops)){
             job.Status="Movement or shop gate missed";return false;
         }
         if(!File.Exists(StatePath)){
@@ -80,7 +83,7 @@ internal sealed class CounterCurriculum {
                 }).ToArray()
             });
             Files.JsonFile(StatePath,state);
-            if(state.Next==4&&(state.MovementPasses<state.RequiredMovement||state.ShopPasses<state.RequiredShops)){
+            if(!showOnly&&state.Next==4&&(state.MovementPasses<state.RequiredMovement||state.ShopPasses<state.RequiredShops)){
                 state.Stage="Movement or shop gate missed";Files.JsonFile(StatePath,state);job.Status=state.Stage;return false;
             }
         }
@@ -88,6 +91,10 @@ internal sealed class CounterCurriculum {
         state.Trained=state.Next==24&&state.MovementPasses>=state.RequiredMovement&&state.ShopPasses>=state.RequiredShops&&
             state.PlantPasses>=state.RequiredPlants&&state.DefusePasses>=state.RequiredDefuses;
         Files.JsonFile(job.FileAt("candidate.fwpolicy"),candidate);
+        if(showOnly){
+            state.Evaluated=state.ReadyForFull=true;state.Stage="Demonstrations done";
+            Files.JsonFile(StatePath,state);job.Status=state.Stage;return true;
+        }
         if(!state.Trained)job.Status="Objective gate missed · comparing provisional policy";
         if(!CompareShort(reference,candidate,state))return false;
         state.Evaluated=true;

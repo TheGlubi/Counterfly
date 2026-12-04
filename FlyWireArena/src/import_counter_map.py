@@ -26,9 +26,17 @@ def convert(source, out):
         if o and w*h:
             palette=off+o+w*h*85//64+2;textures.append((name,w,h,raw[off+o:off+o+w*h],raw[palette:palette+768]))
         else:textures.append((name,1,1,b'\0',bytes([173,153,123])*256))
-    faces_used=set()
-    for model in [models[0]]+[models[int(e['model'][1:])] for e in entities if e.get('classname') in ('func_wall','func_illusionary')]:
-        faces_used.update(range(model[-2],model[-2]+model[-1]))
+    faces_used=set();hidden_faces=set()
+    def invisible(e):
+        # The original game never draws these: texture/colour render modes at zero amount (invisible walls)
+        # and additive effects such as light shafts. They keep their collision; only the art is left out.
+        mode,amount=e.get('rendermode','0'),e.get('renderamt','255')
+        return (mode in ('1','2') and amount=='0') or mode=='5'
+    for e in [None]+[e for e in entities if e.get('classname') in ('func_wall','func_illusionary')]:
+        model=models[0] if e is None else models[int(e['model'][1:])]
+        span=range(model[-2],model[-2]+model[-1]);faces_used.update(span)
+        if e is not None and invisible(e):hidden_faces.update(span)
+    hidden=len(textures);textures.append(('\0hidden',1,1,b'\0',bytes(768)))
     triangles=[];materials=[];walk=collections.defaultdict(set);step=36
     for fi in sorted(faces_used):
         plane,side,start,n,ti,style,_,_,_,light=faces[fi];info=texinfos[ti];name,w,h,pix,pal=textures[info[8]]
@@ -72,7 +80,7 @@ def convert(source, out):
                     lx=max(0,min(lw-1,round(u/16)-min_s));ly=max(0,min(lh-1,round(v/16)-min_t));li=light+3*(ly*lw+lx)
                     shade=tuple(min(255,round(255*(.38+.78*(lumps[8][li+k]/220.)**.6))) if light>=0 and li+2<len(lumps[8]) else 230 for k in range(3))
                     coords.extend((u/w,v/h,0xff000000|(shade[0]<<16)|(shade[1]<<8)|shade[2]))
-                materials.append((info[8],*coords))
+                materials.append((hidden if fi in hidden_faces else info[8],*coords))
     positions=[];bins=collections.defaultdict(list)
     for (ix,iy),heights in walk.items():
         for z in sorted(heights):
@@ -124,7 +132,7 @@ def convert(source, out):
     with (out/'de_dust2_cs2.materials').open('wb') as f:
         f.write(b'CFM1');f.write(struct.pack('<i',len(textures)))
         for name,w,h,pixels,pal in textures:
-            f.write(struct.pack('<iii',w,h,int(name.startswith('{'))));f.write(pixels);f.write(pal[:768].ljust(768,b'\0'))
+            f.write(struct.pack('<iii',w,h,2 if name=='\0hidden' else int(name.startswith('{'))));f.write(pixels);f.write(pal[:768].ljust(768,b'\0'))
         f.write(struct.pack('<i',len(materials)));pk=struct.Struct('<i2fI2fI2fI').pack
         for row in materials:f.write(pk(*row))
     metadata=dict(Schema='counterfly-map-1',Name='Dust II · CS2 edition',Geometry='Dust2',FlightCeiling=64,AttackerSpawns=attackers,DefenderSpawns=defenders,BuyRegions=buys,ObjectiveRegions=goals,SourceSHA256=hashlib.sha256(data).hexdigest(),AssetSHA256=hashlib.sha256((out/'de_dust2_cs2.arena').read_bytes()).hexdigest())

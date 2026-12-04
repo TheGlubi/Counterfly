@@ -196,11 +196,12 @@ internal sealed partial class ArenaView {
         bool board=Scoreboard||s.Result!="";
         if(!board)scoreTargets.Clear();
         if(!board)DrawBanner(g,s);
+        if(!board&&(r.Phase==RoundPhase.Result||r.Phase==RoundPhase.Next||b.Out&&s.Frame-b.DownAt<300))DrawDamageReport(g,s,me);
         DrawWork(g,s,me);
         if(BuyMenu!=0)DrawBuyMenu(g,s,me,12,y+8);
         else if(Now<buyNoteUntil)HudText(g,buyNote,hudMid,buyNoteGood?HudMoney:HudRed,12,y+8);
         if(board)DrawScoreboard(g,s);
-        string keys="B  buy     Tab  scores     [ ]  fly     F  follow     Space  pause";
+        string keys="B  buy     Tab  scores     [ ]  fly     F  follow     V  first person     Space  pause";
         float kw=g.MeasureString(keys,hudTiny).Width+24;Box(g,HudBack,Width/2f-kw/2,Height-hudTiny.Height-9,kw,hudTiny.Height+6);
         HudText(g,keys,hudTiny,Fade(HudInk,210),Width/2f,Height-hudTiny.Height-6,1);
         g.TextRenderingHint=oldText;

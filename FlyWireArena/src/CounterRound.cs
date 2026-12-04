@@ -13,16 +13,23 @@ public sealed class RoundFly {
     // Scoreboard statistics over the whole match. Score uses the usual points: knockout, plant and defuse 2 each.
     public int Kills,Plants,DefuseCount,Mvps,RoundKills;
     public int Score {get{return 2*(Kills+Plants+DefuseCount);}}
+    // Damage report for the current round: damage this fly dealt to each fly, the hits that did it, and who knocked it out.
+    public double[] DamageTo=new double[10];public int[] HitsTo=new int[10];public int KnockedBy=-1;
     public double[] Intent=new double[14],IntentTrace=new double[14];
     public long IntentUpdates;
     public int Decisions,Accepted,Rejected;
     public MovementTask Route=new MovementTask();
+    // Patrol on Dust II after reaching the goal: route point + 1 being walked to (0 = none), until when, the
+    // goal it belongs to, a short hold between points and the time spent at the goal without seeing an enemy.
+    public int Patrol,PatrolUntil,HoldUntil,Idle;public double PatrolX,PatrolY;
     public double WorkX,WorkY,WorkZ;
     public string LastPurchase="";
     public string Decision="Waiting";
     public double Reward,Contribution;
     public double[] Weights=new double[6],Trace=new double[6];
-    internal RoundFly Snapshot(){var copy=(RoundFly)MemberwiseClone();copy.Route=Route.Copy();return copy;}
+    internal RoundFly Snapshot(){var copy=(RoundFly)MemberwiseClone();copy.Route=Route.Copy();
+        copy.DamageTo=DamageTo==null?null:(double[])DamageTo.Clone();copy.HitsTo=HitsTo==null?null:(int[])HitsTo.Clone();return copy;}
+    internal void Dealt(int victim,double damage){DamageTo[victim]+=damage;HitsTo[victim]++;}
     public bool Owns(ShopItem item){return item==ShopItem.Shield?Armor>=100:item==ShopItem.Boost?Boost:item==ShopItem.Pulse?HasRifle:Sidearm>=(int)item;}
 }
 public sealed class GameDrop {
@@ -57,6 +64,8 @@ internal sealed partial class World {
         if(r.LossLevel==null||r.LossLevel.Length!=2||r.LossLevel.Any(v=>v<0||v>4)||r.ObjectiveId!=r.Number||r.Drops==null||r.Events==null||
             r.Flies.Any(f=>f.Armor<0||f.Armor>100||f.Sidearm< -1||f.Sidearm>1||f.Gear< -1||f.Gear>2||f.Gear==2&&!f.HasRifle||f.ChoiceSite<0||f.ChoiceSite>1))
             throw new System.IO.InvalidDataException("Invalid economy or inventory.");
+        // Checkpoints from before the damage report have no per-round damage; start it empty.
+        foreach(var f in r.Flies){if(f.DamageTo==null||f.DamageTo.Length!=10)f.DamageTo=new double[10];if(f.HitsTo==null||f.HitsTo.Length!=10)f.HitsTo=new int[10];if(f.KnockedBy<-1||f.KnockedBy>9)f.KnockedBy=-1;}
         if(r.Phase!=RoundPhase.Setup&&r.Token==BombState.Carried&&(r.Carrier<0||r.Carrier>=10||Bodies[r.Carrier].Out||!Attacks(r.Carrier)))throw new System.IO.InvalidDataException("Invalid Bomb owner.");
         if(r.Token==BombState.Planted&&(r.Site<0||r.Site>1||r.Carrier!=-1))throw new System.IO.InvalidDataException("Invalid planted token.");
     }
@@ -75,7 +84,7 @@ internal sealed partial class World {
             var p=(Attacks(i)?Config.RoundMap.AttackerSpawns:Config.RoundMap.DefenderSpawns)[i%5];
             b.X=p.X;b.Y=p.Y;b.Z=Ground(p.X,p.Y,p.Z);b.Angle=Math.Atan2(-p.Y,-p.X);Refill(b);Brains[i].ResetTransient();Roster[i].ClearReadings();
             if(half){f.Credits=overtime?Config.OvertimeCredits:Config.StartingCredits;f.Sidearm=-1;f.Armor=0;f.HasRifle=f.Boost=false;}
-            f.Route=new MovementTask();f.Contribution=0;f.RoundKills=0;f.LastEnemy=-1;f.LastPurchase="";f.SiteChosen=false;
+            f.Route=new MovementTask();f.Contribution=0;f.RoundKills=0;Array.Clear(f.DamageTo,0,10);Array.Clear(f.HitsTo,0,10);f.KnockedBy=-1;f.LastEnemy=-1;f.LastPurchase="";f.SiteChosen=false;f.Patrol=f.PatrolUntil=f.HoldUntil=f.Idle=0;
             f.Sidearm=Math.Max(0,f.Sidearm);f.Gear=f.HasRifle?2:f.Sidearm;
             f.PrimaryLoaded=Config.RifleMagazine;f.PrimaryReserve=Config.RifleReserve;
             f.SideLoaded=Math.Min(8,Config.RifleMagazine);f.SideReserve=3*f.SideLoaded;
@@ -148,7 +157,7 @@ internal sealed partial class World {
         if(f.HasRifle)DropRoundItem(i,ShopItem.Pulse,f.PrimaryLoaded,f.PrimaryReserve);
         if(f.Sidearm>=0)DropRoundItem(i,(ShopItem)f.Sidearm,f.SideLoaded,f.SideReserve);
         if(f.Boost)DropRoundItem(i,ShopItem.Boost,0,0);
-        int killer=f.LastEnemy>=0&&Bodies[f.LastEnemy].Team!=b.Team?f.LastEnemy:-1;
+        int killer=f.LastEnemy>=0&&Bodies[f.LastEnemy].Team!=b.Team?f.LastEnemy:-1;f.KnockedBy=killer;
         if(killer>=0){Credit(killer,Config.KnockoutCredits);r.Flies[killer].Kills++;r.Flies[killer].RoundKills++;
             var k=r.Flies[killer];string tool=Bodies[killer].BiteAt==Frame||k.Gear<0?"Bite":CounterRound.Names[k.Gear];
             Log(killer,i,"knocked out Fly "+(i+1)+" · "+tool);} // the HUD kill feed reads these entries

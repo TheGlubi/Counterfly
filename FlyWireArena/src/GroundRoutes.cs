@@ -131,6 +131,22 @@ internal sealed partial class DustMap {
         foreach(var option in candidates.Take(20))if(DirectRoute(body,points[option.Id]))return option.Id;
         return -1;
     }
+    // A walkable route point near a goal for a fly that has reached it: inside the goal or up to `spread`
+    // beyond its edge, on about the same level, a few steps away and reachable in a straight line.
+    internal int PatrolPoint(Body body,RoundRegion goal,double spread,Func<double> random){
+        double reach=(goal.HalfX>0?Math.Max(goal.HalfX,goal.HalfY):goal.Radius)+spread;
+        var options=Nearby(goal.X,goal.Y,2).Where(id=>{
+            var p=points[id];double fromGoal=City.Distance(new V3(goal.X,goal.Y,0),new V3(p.X,p.Y,0));
+            double step=City.Distance(new V3(body.X,body.Y,0),new V3(p.X,p.Y,0));
+            return fromGoal<=reach&&step>=1.2&&step<=7&&Math.Abs(p.Z-body.Z)<1.2&&Fits(p.X,p.Y,p.Z);
+        }).ToList();
+        for(int tries=0;tries<8&&options.Count>0;tries++){
+            int k=(int)(random()*options.Count);if(k>=options.Count)k=options.Count-1;
+            int id=options[k];options.RemoveAt(k);
+            if(DirectRoute(body,points[id]))return id;
+        }
+        return -1;
+    }
     internal int ReachableSite(Body body,int preferred,Body[] others){
         if(ConnectRoute(body,preferred,-1,others)>=0)return preferred;
         return ConnectRoute(body,1-preferred,-1,others)>=0?1-preferred:preferred;

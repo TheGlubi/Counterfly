@@ -89,17 +89,33 @@ internal sealed partial class World {
         if(f.Working&&MayWork(i,f.Site)){f.Route.Status="Interacting";f.Route.Reason="";f.Route.Command=f.Route.Delta=0;b.Speed=0;f.Moving=false;b.Action=Round.Phase==RoundPhase.Planted?"Defusing":"Activating";return;}
         CancelWork(i);
         var goal=Destination(i);double beforeX=b.X,beforeY=b.Y;
-        bool arrived=ReachedGround(b,goal);
-        var waypoint=TargetFor(i,goal,arrived);
-        bool hasRoute=arrived||City.Distance(new V3(b.X,b.Y,b.Z),waypoint)>.07;
+        bool arrived=ReachedGround(b,goal),hold=false;
+        var waypoint=new V3(b.X,b.Y,b.Z);
+        // On Dust II a fly that has reached its goal keeps moving: it walks between nearby points, stops
+        // briefly to hold an angle or to shoot, and rotates to the other site after a quiet spell.
+        bool patrol=IsDust&&Patrols(i)&&(arrived||f.Patrol>0)&&PatrolStep(i,goal,out waypoint,out hold);
+        if(!patrol){goal=Destination(i);arrived=ReachedGround(b,goal);waypoint=TargetFor(i,goal,arrived);}
+        bool hasRoute=patrol||arrived||City.Distance(new V3(b.X,b.Y,b.Z),waypoint)>.07;
         double angle=Math.Atan2(waypoint.Y-b.Y,waypoint.X-b.X);
+        // A defender retaking a planted site fights an attacker it sees before going for the bomb, while time allows.
+        // Only at the site itself (within 6 units of the bomb): on the way there the defender keeps running.
+        bool clearing=Round.Phase==RoundPhase.Planted&&!Attacks(i)&&b.Target>=0&&b.Loaded>0&&b.Flight==FlightState.Grounded&&
+            Round.Deadline-Frame>WorkTicks(i)+Steps(4)&&Math.Abs(b.X-Round.X)+Math.Abs(b.Y-Round.Y)<6&&Math.Abs(b.Z-Round.Z)<2;
+        if(clearing)hold=true;
+        if(hold&&b.Target>=0){var t=Bodies[b.Target];angle=Math.Atan2(t.Y-b.Y,t.X-b.X);}
         bool active=s.Sum()>.025;
         if(active&&(b.Action!="Withdraw"||b.Target<0||arrived)){
-            b.Angle+=Clamp(City.Wrap(angle-b.Angle),-.20,.20);
-            b.Speed=Config.WalkSpeed*Config.MovementScale*(.56+.44*Clamp(s.Sum()*1.9))*Math.Max(0,Math.Cos(angle-b.Angle));
-            b.Action="Moving";
+            if(!hold||b.Target>=0)b.Angle+=Clamp(City.Wrap(angle-b.Angle),-.20,.20);
+            // Retake sprint: after a plant, defenders run to the bomb at full walking speed. At the usual pace a
+            // rotation between the Dust II sites took longer than the 40-second bomb timer.
+            bool retake=Round.Phase==RoundPhase.Planted&&!Attacks(i);
+            double pace=retake?1/Math.Max(.1,Config.MovementScale):.56+.44*Clamp(s.Sum()*1.9);
+            b.Speed=Config.WalkSpeed*Config.MovementScale*pace*Math.Max(0,Math.Cos(angle-b.Angle));
+            b.Action=patrol?"Patrolling":"Moving";
             if(!hasRoute){b.Speed=0;b.Action="Replanning";}
-            if(arrived){b.Speed=0;b.Action=b.Flight==FlightState.Grounded?"At site":"Landing";
+            if(clearing){b.Speed=0;b.Action="Clearing the site";}
+            else if(patrol&&hold){b.Speed=0;b.Action=b.Target>=0?"Aiming":"Holding an angle";}
+            else if(arrived&&!patrol){b.Speed=0;b.Action=b.Flight==FlightState.Grounded?"At site":"Landing";
                 if(b.Flight!=FlightState.Grounded)b.Flight=FlightState.Landing;b.NextFlight=Frame+15;}
 
         }
@@ -108,12 +124,50 @@ internal sealed partial class World {
         FlyStep(i);Move3D(b,Math.Cos(b.Angle)*b.Speed*Dt,Math.Sin(b.Angle)*b.Speed*Dt);
         double travel=Math.Sqrt((b.X-beforeX)*(b.X-beforeX)+(b.Y-beforeY)*(b.Y-beforeY));b.Distance+=travel;f.Route.Delta=travel;if(Math.Abs(b.Speed)>.3&&travel<.005)f.Route.BlockedTicks++;f.Moving=travel>.00001;
     }
+    // Who patrols its goal instead of standing on it: everyone in the live round except an attacker that
+    // carries or fetches the bomb, and after the plant the attackers guarding it (defenders must defuse).
+    bool Patrols(int i){
+        var r=Round;
+        if(r.Phase==RoundPhase.Planted)return Attacks(i);
+        if(r.Phase!=RoundPhase.Live)return false;
+        return !(Attacks(i)&&(r.Carrier==i||r.Token==BombState.Dropped));
+    }
+    // One patrol tick. False when the fly rotated to another site this tick (its goal changed).
+    bool PatrolStep(int i,RoundRegion goal,out V3 waypoint,out bool hold){
+        var b=Bodies[i];var f=Round.Flies[i];var map=DustMap.Data;var brain=Brains[i];
+        waypoint=new V3(b.X,b.Y,b.Z);hold=false;
+        if(Math.Abs(goal.X-f.PatrolX)+Math.Abs(goal.Y-f.PatrolY)>.5){f.Patrol=f.HoldUntil=f.Idle=0;f.PatrolX=goal.X;f.PatrolY=goal.Y;}
+        if(b.Target<0)f.Idle++;else f.Idle=0;
+        if(Rotate(i)){f.Patrol=0;return false;}
+        if(b.Target>=0&&b.Loaded>0){hold=true;return true;} // Stop to shoot: still flies are more accurate.
+        if(f.Patrol>0){
+            var p=map.RoutePoint(f.Patrol-1);
+            if(City.Distance(new V3(b.X,b.Y,0),new V3(p.X,p.Y,0))>=.35&&Frame<f.PatrolUntil){waypoint=p;return true;}
+            f.Patrol=0;f.HoldUntil=Frame+Steps(.6+1.6*brain.Random01());hold=true;return true;
+        }
+        if(Frame<f.HoldUntil){hold=true;return true;}
+        if(b.Flight!=FlightState.Grounded)return false;
+        int id=map.PatrolPoint(b,goal,3,brain.Random01);
+        if(id<0){f.HoldUntil=Frame+Steps(1);hold=true;return true;}
+        f.Patrol=id+1;f.PatrolUntil=Frame+Steps(6);waypoint=map.RoutePoint(id);return true;
+    }
+    // After 12 to 21 quiet seconds at its site an attacker joins the bomb carrier's site. Defenders hold their
+    // sites until the plant, so both stay covered.
+    bool Rotate(int i){
+        var r=Round;var f=r.Flies[i];
+        if(r.Phase!=RoundPhase.Live||!Attacks(i)||f.Idle<Steps(12+(i*7+r.Number*3)%10))return false;
+        f.Idle=0;if(r.Carrier<0||Bodies[r.Carrier].Out)return false;
+        int site=r.Flies[r.Carrier].ChoiceSite;
+        if(site==f.ChoiceSite)return false;
+        int reachable=DustMap.Data.ReachableSite(Bodies[i],site,Bodies);if(reachable!=site)return false;
+        f.ChoiceSite=site;f.Decision="Rotating to "+(site==0?"A":"B");return true;
+    }
     void RoundEmptyAction(int i,double[] damage,int[] hits){
         var b=Bodies[i];var f=Round.Flies[i];
         bool alternate=f.Gear==2?f.Sidearm>=0&&f.SideLoaded+f.SideReserve>0:f.HasRifle&&f.PrimaryLoaded+f.PrimaryReserve>0;
         if(alternate){StoreRoundAmmo(i);f.Gear=f.Gear==2?f.Sidearm:2;EquipRound(i);b.Handling=ToolState.Switching;b.FinishAt=Frame+Steps(.3);return;}
         int j=b.Target;if(j<0||Frame<b.NextHit||Dist(b,Bodies[j])>Config.Reach||!Visible(b,Bodies[j]))return;
-        f.Contribution+=Math.Min(Config.HitDamage,Math.Max(0,Config.DamageLimit-Bodies[j].Damage-damage[j]));damage[j]+=Config.HitDamage;hits[j]++;b.Hits++;b.EmptyContacts++;b.BiteAt=b.AcceptedAt=Frame;b.LastAcceptance="Bite";
+        double dealt=Math.Min(Config.HitDamage,Math.Max(0,Config.DamageLimit-Bodies[j].Damage-damage[j]));f.Contribution+=dealt;f.Dealt(j,dealt);damage[j]+=Config.HitDamage;hits[j]++;b.Hits++;b.EmptyContacts++;b.BiteAt=b.AcceptedAt=Frame;b.LastAcceptance="Bite";
         b.NextHit=Frame+Steps(Config.HitInterval);Round.Flies[j].LastEnemy=i;
     }
     void SeparateRoundBodies(){

@@ -6,14 +6,16 @@ namespace FlyWireArena {
 internal static class FlyModel {
     static readonly Dictionary<string,Mesh> parts=Read();
     static V3 Point(BinaryReader r){return new V3(r.ReadSingle(),r.ReadSingle(),r.ReadSingle());}
-    static Dictionary<string,Mesh> Read(){
+    static Dictionary<string,Mesh> Read(){return ReadParts(Files.PathOf("data/fly-model/fly.mesh"));}
+    /// <summary>A CFF1 mesh file: named parts of coloured triangles (the fly model, imported weapons).</summary>
+    internal static Dictionary<string,Mesh> ReadParts(string path){
         var parts=new Dictionary<string,Mesh>();
-        using(var r=new BinaryReader(File.OpenRead(Files.PathOf("data/fly-model/fly.mesh")))){
-            if(Encoding.ASCII.GetString(r.ReadBytes(4))!="CFF1")throw new InvalidDataException("Invalid fly model.");
-            int count=r.ReadInt32();
+        using(var r=new BinaryReader(File.OpenRead(path))){
+            if(Encoding.ASCII.GetString(r.ReadBytes(4))!="CFF1")throw new InvalidDataException("Invalid model file.");
+            int count=r.ReadInt32();if(count<0||count>256)throw new InvalidDataException("Invalid model part count.");
             for(int i=0;i<count;i++){
                 string name=Encoding.ASCII.GetString(r.ReadBytes(24)).TrimEnd('\0');
-                int faces=r.ReadInt32();var mesh=new Mesh();
+                int faces=r.ReadInt32();if(faces<0||faces>200000)throw new InvalidDataException("Invalid model face count.");var mesh=new Mesh();
                 for(int j=0;j<faces;j++)mesh.Tri(Point(r),Point(r),Point(r),r.ReadInt32());
                 parts.Add(name,mesh);
             }

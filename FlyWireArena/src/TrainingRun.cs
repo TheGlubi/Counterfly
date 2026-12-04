@@ -76,7 +76,12 @@ public sealed class Evaluation {
 }
 public sealed class BatchState {
     public int Requested,Completed,Seed,Seconds;
-    public bool Fast,Partial;public string ResumeFile,PolicyFile;public double CurrentEpisodeWall;
+    public bool Fast,Partial;public string ResumeFile,PolicyFile;
+    /// <summary>Full matches straight away, from the batch's starting flies, without the curriculum and its gate.</summary>
+    public bool SkipCurriculum;public double CurrentEpisodeWall;
+    /// <summary>Quick lesson: demonstrations without gates, then practice matches of ShortRounds rounds to win
+    /// (no overtime), started only while the batch is within WallBudget wall seconds.</summary>
+    public bool Teach;public int ShortRounds;public double WallBudget;
     public double Sim,Wall;
     public List<MatchMeasure> Matches=new List<MatchMeasure>();
 }
@@ -109,20 +114,25 @@ internal sealed class TrainingRun {
     public void Start(){Result=null;Launch(Run);}
     public void Evaluate(){Launch(Compare);}
     public void Close(){Stop=true;if(thread!=null)thread.Join();}
-    internal World NewEpisode(PolicyFile p,int seed,bool swap,int seconds,bool learn){
+    internal World NewEpisode(PolicyFile p,int seed,bool swap,int seconds,bool learn,int shortRounds=0){
         var c=p.Config.Copy();c.CitySeconds=seconds;c.Seed=seed;c.SwapBases=swap;c.Learning=learn;
+        if(shortRounds>0&&c.Mode==ArenaMode.Counterfly){c.WinRounds=shortRounds;c.HalfRounds=shortRounds-1;c.Overtime=false;}
         var w=new World(Graph,c);p.Apply(w,true);return w;
     }
     public void Run(){
         var state=Files.Read<BatchState>(FileAt("batch.json"));Completed=state.Completed;
         var p=Files.Read<PolicyFile>(CommittedPolicy());
-        if(p.Config.Mode==ArenaMode.Counterfly&&state.Completed==0&&!state.Partial){
-            var course=new CounterCurriculum(this);
+        var batchClock=Stopwatch.StartNew();
+        if(p.Config.Mode==ArenaMode.Counterfly&&state.Completed==0&&!state.Partial&&!state.SkipCurriculum){
+            var course=new CounterCurriculum(this,state.Teach);
             if(!course.Bootstrap(p))return;
             p=Files.Read<PolicyFile>(FileAt("candidate.fwpolicy"));
         }
         while(state.Completed<state.Requested){
-            World w=state.Partial?World.Load(Graph,FileAt(state.ResumeFile??"resume.fwa")):NewEpisode(p,state.Seed+state.Completed,state.Completed%2==1,state.Seconds,true);
+            if(!state.Partial&&state.Completed>0&&state.WallBudget>0&&batchClock.Elapsed.TotalSeconds>=state.WallBudget){
+                state.Requested=state.Completed;Files.JsonFile(FileAt("batch.json"),state);break; // Time is up: keep what is trained.
+            }
+            World w=state.Partial?World.Load(Graph,FileAt(state.ResumeFile??"resume.fwa")):NewEpisode(p,state.Seed+state.Completed,state.Completed%2==1,state.Seconds,true,state.ShortRounds);
             int start=w.Frame, checkpointFrame=start;
             double checkpointWall=0;
             var clock=Stopwatch.StartNew();
