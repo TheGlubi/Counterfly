@@ -1,0 +1,19 @@
+Weapon models for Counterfly: low-poly bakes (decimated, per-triangle colours from the base texture)
+of 3D models by blazitt, licensed CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/).
+Changes: decimated, recoloured per triangle, re-oriented and re-scaled. Weapon designs belong to their owner.
+
+AK-47 (ak47): "AK47 Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/ak47-counter-strike-2-f61d46a3eee048999306017d8dd476b6
+M4A1-S (m4a1s): "M4A1S Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/m4a1s-counter-strike-2-c2649f07783b4f979cda0e7773263380
+Galil AR (galil_ar): "Galil Ar Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/galil-ar-counter-strike-2-5606a320b5854b57b03f1a866e964bd7
+AUG (aug): "AUG Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/aug-counter-strike-2-3262a5530bbc40e984f796b0e152fc1f
+AWP (awp): "AWP Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/awp-counter-strike-2-5709ec5d66ed4061a9e1eb4d906c9729
+G3SG1 (g3sg1): "G3SG1 Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/g3sg1-counter-strike-2-34d9ae2a4aa54860b488641da8da256a
+M249 (m249): "M249 Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/m249-counter-strike-2-80f2724984b343199f0e7b72a5b92fc5
+Negev (negev): "Negev Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/negev-counter-strike-2-18dac0143e294f26aa83642c24a76da7
+MP5-SD (mp5sd): "MP5SD Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/mp5sd-counter-strike-2-eb1d7ac4e3304b8aa0176dfd8914031e
+MP7 (mp7): "MP7 Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/mp7-counter-strike-2-a4daa40f66124b29b8c0c5118ff8abc7
+MP9 (mp9): "MP9 Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/mp9-counter-strike-2-3dbcae165cb64385b83bf620b1803c80
+PP-Bizon (bizon): "Bizon Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/bizon-counter-strike-2-0b4fd7235b754b819e6d32c14367d7e1
+CZ75-Auto (cz75a): "CZ75A Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/cz75a-counter-strike-2-0337714caffe434098f8a95a603a802e
+Desert Eagle (deagle): "Deagle Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/deagle-counter-strike-2-8d3c8cef8d904ebebaa1a6cd1d4f56ff
+Dual Berettas (dual_elite): "Dual Elite Counter Strike 2" by blazitt, CC-BY-4.0, https://sketchfab.com/3d-models/dual-elite-counter-strike-2-108bc33d83c44deca4c7855c3e7a8a07

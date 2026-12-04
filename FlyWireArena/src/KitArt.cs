@@ -1,7 +1,9 @@
 ﻿using System;
+using System.Collections.Generic;
 namespace FlyWireArena {
 internal static class KitArt {
     static readonly Mesh[,] held=new Mesh[3,13];
+    static readonly Dictionary<string,Mesh> skinned=new Dictionary<string,Mesh>();
     static readonly Mesh[] stowed={Mount(true,true),Mount(false,true)};
     static readonly Mesh[] pickups={GroundTool(false),GroundTool(true)};
     static Mesh GroundTool(bool heavy){
@@ -27,7 +29,9 @@ internal static class KitArt {
         }
         int k=Math.Max(0,Math.Min(12,6+(int)Math.Round(pitch*12/Math.PI)));
         int model=sample.Round!=null&&sample.Round.Flies[i].Gear!=2?2:(int)b.Weapon;
-          if(held[model,k]==null){
+        string skin=WeaponSkins.For(i,sample.Round!=null,sample.Round!=null?sample.Round.Flies[i].Gear:2,sample.Round!=null?sample.Round.Number:0,b.Weapon==ToolKind.RPG);
+        Mesh skinMesh=skin!=null?Skinned(skin,k):null;
+        if(skinMesh==null&&held[model,k]==null){
             var m=Mount(b.Weapon==ToolKind.RPG,false);double angle=(k-6)*Math.PI/12;
             Func<V3,V3> rotate=v=>{double x=v.X-.27,z=v.Z-.75;double size=model==2?.59:1;return new V3(size*(x*Math.Cos(angle)-z*Math.Sin(angle)),size*(v.Y-.73),size*(x*Math.Sin(angle)+z*Math.Cos(angle)));};
             for(int j=0;j<m.Count;j++){var tri=m[j];tri.A=rotate(tri.A);tri.B=rotate(tri.B);tri.C=rotate(tri.C);m[j]=tri;}
@@ -35,7 +39,16 @@ internal static class KitArt {
         }
         if(b.Has(b.Weapon==ToolKind.RPG?ToolKind.Rifle:ToolKind.RPG))street.Fly(stowed[(int)b.Weapon],p,i,lean,squash,lift+.74);
         toolPose.X=origin.X;toolPose.Y=origin.Y;toolPose.Z=origin.Z*squash+p.Z*(1-squash)+lift;toolPose.Angle=yaw;
-        street.Fly(held[model,k],toolPose,i,handle,1,0);
+        street.Fly(skinMesh??held[model,k],toolPose,i,handle,1,0);
+    }
+    // a skin turned to one of 13 pitch steps (like the procedural weapons), cached
+    static Mesh Skinned(string skin,int k){
+        string key=skin+k;Mesh m;if(skinned.TryGetValue(key,out m))return m;
+        var src=WeaponSkins.Get(skin);if(src==null)return null;
+        double angle=(k-6)*Math.PI/12,c=Math.Cos(angle),s=Math.Sin(angle);m=new Mesh();
+        Func<V3,V3> turn=v=>new V3(v.X*c-v.Z*s,v.Y,v.X*s+v.Z*c);
+        for(int j=0;j<src.Count;j++){var t=src[j];m.Add(new Triangle(turn(t.A),turn(t.B),turn(t.C),t.Color));}
+        skinned[key]=m;return m;
     }
     static void Add(Mesh mesh,bool heavy,double y,double z,double scale,bool stowed){
         Func<double,double,double,V3> p=(x,dy,dz)=>new V3((stowed?-.47:.27)+x*scale,y+dy*scale,z+(dz+(stowed?-.19*x:0))*scale);
