@@ -152,7 +152,7 @@ internal sealed class StreetView : IDisposable {
     readonly Vertex[] clip=new Vertex[4],input=new Vertex[3];
     public void Begin(int width,int height,V3 camera,V3 look,double fov,double dx=0,double dy=0){
         int nw=Math.Max(8,width),nh=Math.Max(8,height);
-        if(hardware==null&&Window!=IntPtr.Zero&&System.Diagnostics.Stopwatch.GetTimestamp()>=retryGraphicsAt){
+        if(hardware==null&&Window!=IntPtr.Zero&&!Platform.Mono&&System.Diagnostics.Stopwatch.GetTimestamp()>=retryGraphicsAt){
             try{hardware=new HardwareScene(Window);FreeBitmap();pixels=null;depth=null;background=null;backgroundDepth=null;cached=false;FallbackReason="";}
             catch(Exception e){Fallback(e);}
         }
@@ -258,6 +258,9 @@ internal sealed class StreetView : IDisposable {
             if((pixels[i-1]>>24)!=id||(pixels[i+1]>>24)!=id||(pixels[i-w]>>24)!=id||(pixels[i+w]>>24)!=id)
                 pixels[i]=(id<<24)|0x30312b;
         }
+        // Mono's GDI+ (Linux) reads the spare byte as alpha, which turns fly pixels white.
+        // Fill it in after the silhouette pass; Begin repaints every pixel next frame.
+        if(Platform.Mono)for(int i=0;i<pixels.Length;i++)pixels[i]|=unchecked((int)0xff000000);
         g.DrawImageUnscaled(bitmap,0,0);}
     public void Dispose(){if(hardware!=null)hardware.Dispose();FreeBitmap();}
     void FreeBitmap(){if(bitmap!=null){bitmap.Dispose();bitmap=null;}if(pin.IsAllocated)pin.Free();}

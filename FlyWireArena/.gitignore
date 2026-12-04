@@ -31,3 +31,4 @@ __pycache__/
 !/validation/paired-evaluation.json
 !/validation/comparison-summary.json
 !/validation/defuse-replay-3574.json
+/.linux-setup
