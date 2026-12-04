@@ -1,4 +1,7 @@
 /FlyWireArena.exe
+/CounterflySim.exe
+/libflysim.so
+/libflysim.so.tmp
 /*.lnk
 /data/graph.bin
 /data/manifest.json

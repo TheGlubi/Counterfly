@@ -1,5 +1,7 @@
 # Individual training in FlyWire Arena
 
+To train Bomb Defusal batches without the game window, use [Counterfly Sim](COUNTERFLY-SIM.md) (**Train Counterfly.cmd**, or `./counterfly.sh train` on Linux).
+
 Choose **Silt Crossing** or **Market Square** and start a match. The header shows whether learning is on. Open **Training** to change it. The six-versus-six game uses the same flight, equipment, 1 ms neural integration and 20 ms world steps during training and ordinary play.
 
 ## Train, stop and save

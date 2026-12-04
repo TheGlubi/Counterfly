@@ -117,6 +117,7 @@ internal sealed partial class World {
     public int Frame; public bool Ended; public string Result="";
     public List<Entry> Events=new List<Entry>();
     public double Sim { get {return Frame*Dt;} }
+    internal static long Stepped; // world steps taken by every world in this process (CounterflySim's speed readout)
     public static double Clamp(double x,double lo=0,double hi=1) {return Math.Max(lo,Math.Min(hi,x));}
     public World(Graph g,Settings c) {
         c.Check(); objectiveWaypoints=new V3[c.Flies]; Roster=Enumerable.Range(0,c.Flies).Select(Individual.New).ToArray(); Graph=g; Config=c.Copy(); Bodies=new Body[c.Flies]; Brains=new Brain[c.Flies];
@@ -184,6 +185,7 @@ internal sealed partial class World {
     }
     public void Step() {
         if(Ended) return;
+        System.Threading.Interlocked.Increment(ref Stepped);
         if(IsCounter){CounterStep();return;}
         if(IsControl){
             for(int i=0;i<Bodies.Length;i++){
@@ -196,7 +198,7 @@ internal sealed partial class World {
         Parallel.For(0,Bodies.Length,i=>{
             if(Bodies[i].Out) return;
             Brain b=Brains[i]; b.WindowSpikes=0;
-            for(int t=0;t<20;t++) b.Step(Bodies[i].Cue);
+            b.Steps(Bodies[i].Cue,20);
         });
         int n=Bodies.Length; var hit=new int[n];var damageByFly=new double[n]; var gain=new double[n]; var patch=new List<int>();
         for(int i=0;i<n;i++) {

@@ -35,7 +35,7 @@ Before planting, a live-clock timeout or elimination of all attackers gives defe
 
 ## Simulation and persistence
 
-The existing FlyWire-derived network runs separately for each fly. A game-specific encoder maps public site direction, role, remaining time, personal inventory, balance, legal shop actions and locally visible opportunities into the existing six sensory channels. Neural readouts and each fly's seeded random stream drive purchases, site selection and contextual interaction requests. The game controller validates requests, follows routes, applies collisions and counts uninterrupted interaction time.
+The existing FlyWire-derived network runs separately for each fly. [FlySim](COUNTERFLY-SIM.md) steps it natively with results identical to the managed step. A game-specific encoder maps public site direction, role, remaining time, personal inventory, balance, legal shop actions and locally visible opportunities into the existing six sensory channels. Neural readouts and each fly's seeded random stream drive purchases, site selection and contextual interaction requests. The game controller validates requests, follows routes, applies collisions and counts uninterrupted interaction time.
 
 The default learning profile gives each participant +1 or −1 for the round and +3 or −3 for the match. The actor gets +0.2 for a completed plant or defuse. Confirmed contact contributes at most +0.12 per round. Buying and repeatedly starting an interaction pay no learning reward. Shop credits, learning signals and manually applied interventions are separate.
 

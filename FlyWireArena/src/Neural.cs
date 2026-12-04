@@ -71,9 +71,10 @@ internal sealed class Brain {
     }
     readonly Cell[] cells;
     readonly bool[] watching;
+    internal readonly FlySim.Core Core; // set when FlySim steps this brain (src/FlySim.cs)
     readonly List<int> watch=new List<int>();
     readonly List<int>[] delay={new List<int>(),new List<int>()};
-    static readonly double[] Ev=new double[4097], Eg=new double[4097];
+    internal static readonly double[] Ev=new double[4097], Eg=new double[4097];
     public int Tick, WindowSpikes; public long TotalSpikes;
     public uint Rng;
     public readonly double[] Signal=new double[6];
@@ -82,9 +83,11 @@ internal sealed class Brain {
     static Brain() {
         for(int n=0;n<Ev.Length;n++) { Ev[n]=Math.Exp(-n/20.0); Eg[n]=Math.Exp(-n/5.0); }
     }
-    public Brain(Graph g,uint seed) {
+    public Brain(Graph g,uint seed):this(g,seed,FlySim.For(g)){}
+    internal Brain(Graph g,uint seed,FlySim.Layout native) {
         Graph=g; Rng=seed==0?1:seed;
-        cells=new Cell[g.N]; watching=new bool[g.N];
+        if(native!=null) Core=new FlySim.Core(native);
+        else {cells=new Cell[g.N]; watching=new bool[g.N];}
     }
     public double Random01() { uint x=Rng; x^=x<<13; x^=x>>17; x^=x<<5; Rng=x; return x/4294967296.0; }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -100,6 +103,7 @@ internal sealed class Brain {
         cell.Last=Tick;
     }
     public void Current(int i,float value) {
+        if(Core!=null){Core.Current(this,i,value);return;}
         AddCurrent(i,ref cells[i],value);
     }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -116,8 +120,13 @@ internal sealed class Brain {
         cells[i].V=cells[i].G=0; cells[i].Last=Tick+2;
         delay[Tick%2].Add(i); WindowSpikes++; TotalSpikes++;
     }
-    public void Pulse(int i) { if(cells[i].Last<=Tick) Fire(i); }
+    public void Pulse(int i) { if(Core!=null){Core.Pulse(this,i);return;} if(cells[i].Last<=Tick) Fire(i); }
+    public void Steps(double[] cue,int count) { // count calls of Step(cue), in one native call under FlySim
+        if(Core!=null){Core.Step(this,cue,count);return;}
+        for(int t=0;t<count;t++) Step(cue);
+    }
     public void Step(double[] cue) {
+        if(Core!=null){Core.Step(this,cue,1);return;}
         Tick++;
         // Integrate to the boundary, detect spikes, deliver old arrivals, then encode sensory events.
         var ring=delay[Tick%2]; int arrivals=ring.Count;
@@ -148,7 +157,7 @@ internal sealed class Brain {
             Signal[k]+=(sum/Graph.Read[k].Length-Signal[k])*.0327838995; // 30 ms EMA
         }
     }
-    public double Voltage(int i) { Advance(ref cells[i]); return cells[i].V; }
+    public double Voltage(int i) { if(Core!=null)return Core.Voltage(this,i); Advance(ref cells[i]); return cells[i].V; }
     public void Learn(double positive,double negative,bool enabled,double eta) {
         if(!enabled)return;
         for(int k=0;k<6;k++) {
@@ -157,12 +166,14 @@ internal sealed class Brain {
         }
     }
     public void ResetTransient(){
+        if(Core!=null){Core.Reset();Array.Clear(Signal,0,6);Array.Clear(Eligibility,0,6);WindowSpikes=0;return;}
         foreach(Array a in new Array[]{cells,watching,Signal,Eligibility})Array.Clear(a,0,a.Length);
         watch.Clear();delay[0].Clear();delay[1].Clear();WindowSpikes=0;
     }
     public void ClearLearning() { Array.Clear(Gain,0,6); Array.Clear(Eligibility,0,6); }
     public void Save(BinaryWriter w) {
         w.Write(Tick); w.Write(TotalSpikes); w.Write(WindowSpikes); w.Write(Rng);
+        if(Core!=null){Core.Save(w,this);return;}
         // Keep the original checkpoint's three contiguous columns.
         var column=new float[cells.Length];var ticks=new int[cells.Length];
         for(int i=0;i<cells.Length;i++)column[i]=cells[i].V;
@@ -173,6 +184,7 @@ internal sealed class Brain {
     }
     public void Load(BinaryReader r) {
         Tick=r.ReadInt32(); TotalSpikes=r.ReadInt64(); WindowSpikes=r.ReadInt32(); Rng=r.ReadUInt32();
+        if(Core!=null){Core.Load(r,this);return;}
         var column=new float[cells.Length];var ticks=new int[cells.Length];
         Files.ArrayIn(r,column);for(int i=0;i<cells.Length;i++)cells[i].V=column[i];
         Files.ArrayIn(r,column);Files.ArrayIn(r,ticks);

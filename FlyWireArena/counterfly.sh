@@ -15,6 +15,15 @@
 #   ./counterfly.sh validate   the checks from Validate.cmd (slow, uses every core)
 #   ./counterfly.sh -- ARGS    pass ARGS straight to FlyWireArena.exe
 #
+# Counterfly Sim, training without the game window (CounterflySim.exe, like RocketSim for RL bots):
+#   ./counterfly.sh train [N]  curriculum, short-match gate, then N full matches (default 3)
+#   ./counterfly.sh resume     continue the last batch (Ctrl+C stops it cleanly)
+#   ./counterfly.sh status     the last batch's results
+#   ./counterfly.sh evaluate   last batch against its starting flies
+#   ./counterfly.sh install    put the last batch's flies into the game
+#   ./counterfly.sh bench      FlySim vs the managed brain step on the same match
+#   (add --cores N to any of them to leave processors free)
+#
 # COUNTERFLY_NO_PULL=1 skips the git pull. COUNTERFLY_NOTIFY=1 adds desktop notifications.
 # COUNTERFLY_RUNNER=wine|mono picks the runtime (default: wine once set up, else mono).
 # Needs: mono (pacman -S mono, also used to compile), python 3.10+, git; for wine-setup: wine, winetricks.
@@ -66,14 +75,24 @@ build(){
     else
         refs=(-r:System.Drawing.dll -r:System.Windows.Forms.dll -r:System.Web.Extensions.dll)
     fi
-    csc -nologo -utf8output -codepage:65001 -optimize+ -platform:x64 -target:winexe \
+    csc -nologo -utf8output -codepage:65001 -optimize+ -platform:x64 -target:winexe -main:FlyWireArena.Program \
         -win32manifest:src/app.manifest -out:FlyWireArena.exe "${refs[@]}" src/*.cs
+    csc -nologo -utf8output -codepage:65001 -optimize+ -platform:x64 -target:exe -main:FlyWireArena.SimTrainer \
+        -out:CounterflySim.exe "${refs[@]}" src/*.cs
+}
+
+# FlySim (native/flysim.c): libflysim.so for Mono. Wine and Windows use the committed flysim.dll.
+# Without a C compiler the game still runs, with the slower managed brain step.
+build_flysim(){
+    say "building the FlySim brain engine"
+    native/build.sh so || say "FlySim not built; brains use the managed step (install clang or gcc for the fast one)"
 }
 
 # Same steps and order as Setup-Counterfly.cmd; each runs only when its inputs changed.
 ensure(){
     need
-    stale FlyWireArena.exe src/*.cs src/app.manifest && build
+    { stale FlyWireArena.exe src/*.cs src/app.manifest || stale CounterflySim.exe src/*.cs; } && build
+    stale libflysim.so native/flysim.c && build_flysim
     if stale maps/de_dust2_cs2.arena src/import_counter_map.py ../de_dust2_c2/cstrike/maps/de_dust2_cs2.bsp; then
         say "importing the dust2 map"
         "$python" src/import_counter_map.py ../de_dust2_c2/cstrike/maps/de_dust2_cs2.bsp maps
@@ -156,13 +175,32 @@ run(){
     exec mono FlyWireArena.exe "$@"
 }
 
+# CounterflySim.exe in this terminal, under the same runtime as the game. --cores N becomes
+# taskset, because Mono ignores the exe's own processor limit.
+sim(){
+    [ -t 1 ] || say "Counterfly Sim output goes to $log"
+    local pin=() a prev=
+    for a in "$@"; do
+        if [ "$prev" = --cores ] && [[ $a =~ ^[0-9]+$ ]] && [ "$a" -ge 1 ] && command -v taskset >/dev/null; then
+            pin=(taskset -c "0-$(( a > $(nproc) ? $(nproc)-1 : a-1 ))")
+        fi
+        prev=$a
+    done
+    if [ "$(runner)" = wine ]; then
+        WINEPREFIX=$prefix WINEDEBUG=-all exec "${pin[@]}" wine CounterflySim.exe "$@"
+    fi
+    exec "${pin[@]}" mono CounterflySim.exe "$@"
+}
+
 case "${1:-play}" in
     play)     pull; ensure; run --counterfly --watch ;;
     arena)    pull; ensure; run ;;
     city)     pull; ensure; run --city ;;
     trenches) pull; ensure; run --trenches ;;
     setup)    ensure; install_launchers; say "ready: ./counterfly.sh (or Counterfly in the app launcher)" ;;
-    build)    need; build ;;
+    build)    need; build; build_flysim ;;
+    train|resume|status|evaluate|install|bench)
+              [ "$1" = train ] || [ "$1" = bench ] && pull; ensure; sim "$@" ;;
     wine-setup) wine_setup ;;
     update)   pull; ensure ;;
     validate) ensure

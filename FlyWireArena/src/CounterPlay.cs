@@ -138,7 +138,7 @@ internal sealed partial class World {
             for(int i=0;i<10;i++)if(!Bodies[i].Out)ObserveRound(i);
             long neuralStart=Stopwatch.GetTimestamp();
             NeuralJobsQueued=Bodies.Count(body=>!body.Out);
-            Parallel.For(0,Bodies.Length,i=>{if(Bodies[i].Out)return;var brain=Brains[i];brain.WindowSpikes=0;for(int k=0;k<20;k++)brain.Step(Bodies[i].Cue);});
+            Parallel.For(0,Bodies.Length,i=>{if(Bodies[i].Out)return;var brain=Brains[i];brain.WindowSpikes=0;brain.Steps(Bodies[i].Cue,20);});
             NeuralJobsCompleted=NeuralJobsQueued;
             NeuralMilliseconds=(Stopwatch.GetTimestamp()-neuralStart)*1000.0/Stopwatch.Frequency;
             if(shop)for(int i=0;i<10;i++){if(Bodies[i].Out)continue;Bodies[i].Angle+=Dt*Clamp(Brains[i].Signal[0]-Brains[i].Signal[1],-1,1);ShopStep(i);}

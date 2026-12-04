@@ -9,6 +9,8 @@ Counterfly is FlyWire Arena’s autonomous 5v5 Bomb Defusal mode. It uses the ma
 3. In this folder, open PowerShell and run `.\Setup-Counterfly.cmd`. Setup compiles the game, prepares the map and fly meshes from the parent repository and downloads the pinned FlyWire tables. The download is about 215 MB.
 4. Double-click **Play Bomb Defusal** in this folder. To choose a different mode, open **FlyWireArena.exe**.
 
+**Train Counterfly.cmd** trains the Bomb Defusal flies without the game window, at about five times real time on a recent 10-core processor. Every fly's brain uses FlySim, a native step that gives exactly the same results as the managed one. [Counterfly Sim](COUNTERFLY-SIM.md)
+
 **Validate.cmd** checks the round rules, routes, checkpoint boundaries, and the original modes. [Bomb Defusal rules](COUNTERFLY.md) · [Stall repair and training results](COUNTERFLY-STALL.md) · [Neural model and data attribution](MODEL.md)
 
 ## Choose a map
