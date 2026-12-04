@@ -148,13 +148,18 @@ internal sealed partial class Desk : Form {
 
         BuildTraining();Arena.Pick+=i=>SelectFly(i);SetDrawer(0);Resize+=(o,e)=>{if(openDrawer!=0)SetDrawer(openDrawer);};
         KeyDown+=(o,e)=>SpectatorKey(e);
+        KeyUp+=(o,e)=>{if(e.KeyCode==Keys.Tab){Arena.ShowScores(false);e.Handled=true;}};
         timer.Interval=16;timer.Tick+=(o,e)=>UpdateUi();Shown+=(o,e)=>{UpdateUi();Arena.Focus();timer.Start();if(OpenMenuAtStart)Setup();};FormClosed+=(o,e)=>{timer.Stop();commands.Dispose();EndTraining();session.Dispose();};
     }
     internal void SpectatorKey(KeyEventArgs e){if(!Arena.Focused)return;
             if(e.KeyCode==Keys.Space&&!batchRunning)TogglePause();else if(e.KeyCode==Keys.F)ToggleChase();else if(e.KeyCode==Keys.R)Arena.Recenter();
-            else if(e.KeyCode==Keys.OemOpenBrackets||e.KeyCode==Keys.OemCloseBrackets)SwitchFly(e.KeyCode==Keys.OemOpenBrackets?-1:1);else return;
+            else if(e.KeyCode==Keys.OemOpenBrackets||e.KeyCode==Keys.OemCloseBrackets)SwitchFly(e.KeyCode==Keys.OemOpenBrackets?-1:1);
+            else if(e.KeyCode==Keys.B)Arena.ToggleBuy();else if(e.KeyCode==Keys.Tab)Arena.ShowScores(true);
+            else if(e.KeyCode==Keys.Escape&&Arena.CloseBuy()){}
+            else if(MenuDigit(e.KeyCode)>=0&&Arena.MenuKey(MenuDigit(e.KeyCode))){}else return;
             e.SuppressKeyPress=true;
     }
+    static int MenuDigit(Keys k){if(k>=Keys.D0&&k<=Keys.D9)return k-Keys.D0;if(k>=Keys.NumPad0&&k<=Keys.NumPad9)return k-Keys.NumPad0;return -1;}
     public bool OpenMenuAtStart;double lastChrome=-1;
     internal Button MakeButton(string text,Action click){var b=Button(text,click);b.AutoSize=false;return b;}
     Button Button(string text,Action click) {

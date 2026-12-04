@@ -60,6 +60,7 @@ internal sealed partial class ArenaView : Control {
         Session=s;Dock=DockStyle.Fill;DoubleBuffered=true;ResizeRedraw=true;BackColor=Ink.C("E9ECE2");
         MouseDown+=(o,e)=>{Focus();down=drag=e.Location;moving=false;Capture=true;};
         MouseUp+=(o,e)=>{Capture=false;if(e.Button==MouseButtons.Left&&!moving){
+            if(MenuClick(e.Location))return;
             int selected=PickAt(e.Location);if(selected>=0&&Pick!=null)Pick(selected);
         }};
         MouseMove+=(o,e)=>{if(!Capture)return;int dx=e.X-drag.X,dy=e.Y-drag.Y;

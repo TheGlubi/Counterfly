@@ -26,31 +26,7 @@ internal sealed partial class ArenaView {
         Action<string,Font,Color,int,int,int,int> center=(text,font,color,x,y,w,h)=>
             System.Windows.Forms.TextRenderer.DrawText(g,text,font,new Rectangle(x,y,w,h),color,
             System.Windows.Forms.TextFormatFlags.HorizontalCenter|System.Windows.Forms.TextFormatFlags.VerticalCenter|System.Windows.Forms.TextFormatFlags.NoPadding);
-        if(s.Round!=null){
-            var r=s.Round;var actor=r.Flies[Selected];bool attacking=b.Team==r.Attack;
-            string team0=r.Attack==0?"Teal attacks":"Teal defends",team1=r.Attack==1?"Amber attacks":"Amber defends";
-            FillRect(g,bg,mid,13,width,91);
-            center(team0+"   "+r.Score[0]+"  –  "+r.Score[1]+"   "+team1,subtitle,Ink.Text,mid,17,width,24);
-            int left=Math.Max(0,(int)Math.Ceiling((r.Deadline-s.Frame)*World.Dt));
-            center("Round "+r.Number+"   ·   "+(r.Phase==RoundPhase.Buy?"Buy phase":r.Phase==RoundPhase.Live?"Round live":r.Phase==RoundPhase.Planted?"Bomb planted":r.Phase==RoundPhase.Result?"Round won":r.Phase==RoundPhase.Next?"Next round":r.Phase.ToString())+"   ·   "+TimeSpan.FromSeconds(left).ToString(@"mm\:ss"),subtitle,Ink.Amber,mid,41,width,22);
-            string token=r.Token==BombState.Carried?"Fly "+(r.Carrier+1):r.Token==BombState.Planted?(r.Site==0?"Site A":"Site B"):r.Token.ToString();
-            center("Alive "+s.Bodies.Count(x=>!x.Out&&x.Team==0)+" / "+s.Bodies.Count(x=>!x.Out&&x.Team==1)+"     ·     Bomb "+token,small,Ink.Muted,mid,68,width,25);
-            for(int slot=0;slot<10;slot++){int x=mid+(slot<5?8:width-77)+(slot%5)*14;
-                FillRect(g,s.Bodies[slot].Out?Ink.Muted:slot<5?Ink.Green:Ink.Amber,x,96,10,3);}
-            int y=Height-96;FillRect(g,bg,16,y,Math.Min(Width-32,640),80);
-            Ink.Label(g,Ink.FlyName(Selected,b.Team)+"   ·   "+(attacking?"Attacker":"Defender")+"   ·   "+actor.Credits+" credits",subtitle,Ink.Text,28,y+6);
-            string state=b.Out?"Spectating":b.Flight==FlightState.Grounded?"Grounded":"Flying";
-            Ink.Label(g,state+"   ·   "+(actor.Gear<0?"No equipment":CounterRound.Names[actor.Gear]+"   "+b.Loaded+" / "+b.Stock)+(actor.Shield?"   ·   Armor "+actor.Armor:"")+(actor.Boost?"   ·   Kit":"")+"   ·   "+Math.Max(0,(int)(cfg.DamageLimit-b.Damage))+" HP",small,Ink.Muted,28,y+34);
-            string action=r.Phase==RoundPhase.Result?r.Reason:r.Phase==RoundPhase.Next?"Waiting for next round":r.Phase==RoundPhase.Buy?actor.Decision:
-                b.Out?"Spectating":actor.Working?(r.Phase==RoundPhase.Planted?"Defusing":"Planting"):
-                b.Handling==ToolState.Reloading?"Reloading":b.Handling==ToolState.Switching?"Switching equipment":
-                b.Action=="Replanning"?actor.Route.Status:b.Action;
-            if(r.OvertimeBlock>0)action+="   ·   OT "+r.OvertimeBlock;
-            if(r.Phase==RoundPhase.Buy){string choices=string.Join(", ",Enumerable.Range(1,4).Where(k=>!actor.Owns((ShopItem)k)&&(!attacking||k!=4)&&actor.Credits>=cfg.Price((ShopItem)k)).Select(k=>CounterRound.Names[k]));
-                action=(actor.LastPurchase==""?actor.Decision:actor.LastPurchase)+(choices==""?"":"   ·   Can buy "+choices);}
-            if(actor.Working)action+="   "+Math.Min(100,(int)(100*actor.Steps*World.Dt/(r.Phase==RoundPhase.Live?cfg.PlantTime:cfg.DefuseTime*(actor.Boost?.5:1))))+"%";
-            Ink.Label(g,action+(s.Result==""?"":"   ·   "+s.Result),small,Ink.Amber,28,y+54);return;
-        }
+        if(s.Round!=null){DrawCounterHud(g,s);return;}
         if(control){
             FillRect(g,bg,mid,16,width,72);int side=width/3;
             FillRect(g,Ink.Green,mid,16,side,3);FillRect(g,Ink.Amber,mid+width-side,16,side,3);

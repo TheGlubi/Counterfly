@@ -106,6 +106,11 @@ internal sealed class Session : IDisposable {
         Paused=true;if(!Monitor.TryEnter(gate,1000))throw new InvalidOperationException("A simulation step is still pending. The last published frame is available in Advanced.");
         try{if(Error==null)Latest=new Sample(World);}finally{Monitor.Exit(gate);}
     }
+    /// <summary>Buy for one fly from the HUD buy menu. Returns false when the shop rules refuse it.</summary>
+    internal bool Buy(int fly,ShopItem item){lock(gate){
+        if(!World.IsCounter||World.Ended||Error!=null)return false;
+        bool ok=World.SpectatorBuy(fly,item);if(ok&&Paused)Latest=new Sample(World);return ok;
+    }}
     public void StepOnce() {Paused=true;lock(gate){World.Step();Latest=new Sample(World);}}
     public void Reset(Settings c,bool keep,bool resetInterventions=false,bool newRoster=false) {
         c.Check();lock(gate) {

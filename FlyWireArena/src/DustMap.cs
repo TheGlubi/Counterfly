@@ -14,6 +14,8 @@ internal sealed partial class DustMap {
     readonly List<Tile> tiles;readonly MapMaterials materials;
     static readonly Lazy<DustMap> shared=new Lazy<DustMap>(()=>new DustMap(Files.PathOf("maps/de_dust2_cs2.arena")));
     public static DustMap Data{get{return shared.Value;}}
+    /// <summary>Walkable surface samples on a 1.385-unit grid; the HUD radar draws the map from them.</summary>
+    internal V3[] Walkable{get{return points;}}
     internal static string Digest {get{return Data.hash;}}
     readonly string hash;
     static long Key(int x,int y){return ((long)x<<32)|(uint)y;}

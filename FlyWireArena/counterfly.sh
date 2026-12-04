@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Counterfly / FlyWire Arena on Linux. Builds the same src/*.cs as Build.cmd and runs it with Mono,
-# so every change to the Windows version reaches Linux on the next launch.
+# Counterfly / FlyWire Arena on Linux. Builds the same src/*.cs as Build.cmd, so every change to the
+# Windows version reaches Linux on the next launch. It runs under Wine with .NET Framework 4.8 when
+# "./counterfly.sh wine-setup" has been done: Direct3D on the GPU with map textures, faster brains.
+# Without that it runs under Mono with the game's CPU renderer (flat colours, slower).
 #
 #   ./counterfly.sh            pull the repo, redo whatever setup step is out of date, play Bomb Defusal
 #   ./counterfly.sh arena      open the map menu (FlyWireArena.exe with no arguments)
@@ -9,13 +11,18 @@
 #   ./counterfly.sh setup      everything Setup-Counterfly.cmd does, plus app launcher entries
 #   ./counterfly.sh build      compile only (Build.cmd)
 #   ./counterfly.sh update     pull + setup, no game
+#   ./counterfly.sh wine-setup one-time: Wine prefix with .NET Framework 4.8 (about 1 GB, 5-10 min)
 #   ./counterfly.sh validate   the checks from Validate.cmd (slow, uses every core)
 #   ./counterfly.sh -- ARGS    pass ARGS straight to FlyWireArena.exe
 #
-# COUNTERFLY_NO_PULL=1 skips the git pull. COUNTERFLY_NOTIFY=1 adds desktop notifications. Needs: mono (pacman -S mono), python 3.10+, git.
+# COUNTERFLY_NO_PULL=1 skips the git pull. COUNTERFLY_NOTIFY=1 adds desktop notifications.
+# COUNTERFLY_RUNNER=wine|mono picks the runtime (default: wine once set up, else mono).
+# Needs: mono (pacman -S mono, also used to compile), python 3.10+, git; for wine-setup: wine, winetricks.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 here=$PWD
+prefix=${COUNTERFLY_WINEPREFIX:-$HOME/.local/share/counterfly-wine}
+netfx=$prefix/drive_c/windows/Microsoft.NET/Framework64/v4.0.30319/clr.dll
 # The app launcher entries set COUNTERFLY_NOTIFY=1, so messages also show as desktop notifications.
 say(){ if [ -t 2 ]; then printf '\033[1;33mcounterfly:\033[0m %s\n' "$*" >&2; else printf 'counterfly: %s\n' "$*" >&2; fi
        if [ "${COUNTERFLY_NOTIFY:-0}" = 1 ] && command -v notify-send >/dev/null; then notify-send -a Counterfly Counterfly "$*" || true; fi; }
@@ -43,10 +50,20 @@ pull(){
 }
 
 build(){
-    say "compiling src/*.cs with Mono"
+    say "compiling src/*.cs"
+    # Build against the .NET Framework 4.8 reference assemblies with the usual default references
+    # (Mono's copy of csc.rsp), like Build.cmd on Windows, so one exe runs under Wine's .NET 4.8
+    # and under Mono.
+    local api=/usr/lib/mono/4.8-api refs=()
+    if [ -e "$api/mscorlib.dll" ]; then
+        refs=(-nostdlib -noconfig "-lib:$api" -r:mscorlib.dll)
+        while read -r r; do [ -e "$api/$r" ] && refs+=("-r:$r"); done \
+            < <(grep -oE '/r:[A-Za-z.]+[.]dll' /usr/lib/mono/4.5/csc.rsp 2>/dev/null | sed 's|^/r:||')
+    else
+        refs=(-r:System.Drawing.dll -r:System.Windows.Forms.dll -r:System.Web.Extensions.dll)
+    fi
     csc -nologo -utf8output -codepage:65001 -optimize+ -platform:x64 -target:winexe \
-        -win32manifest:src/app.manifest -out:FlyWireArena.exe \
-        -r:System.Drawing.dll -r:System.Windows.Forms.dll -r:System.Web.Extensions.dll src/*.cs
+        -win32manifest:src/app.manifest -out:FlyWireArena.exe "${refs[@]}" src/*.cs
 }
 
 # Same steps and order as Setup-Counterfly.cmd; each runs only when its inputs changed.
@@ -97,7 +114,43 @@ EOF
     say "added Counterfly and FlyWire Arena to the app launcher"
 }
 
-run(){ exec mono FlyWireArena.exe "$@"; }
+runner(){
+    local r=${COUNTERFLY_RUNNER:-auto}
+    if [ "$r" = auto ]; then if command -v wine >/dev/null && [ -e "$netfx" ]; then r=wine; else r=mono; fi; fi
+    echo "$r"
+}
+
+wine_setup(){
+    command -v wine >/dev/null && command -v winetricks >/dev/null || die "Install Wine first: sudo pacman -S wine winetricks"
+    export WINEPREFIX=$prefix WINEDEBUG=-all
+    # Installer windows go to a hidden X display when xvfb-run is there (pacman -S xorg-server-xvfb).
+    local hide=(); command -v xvfb-run >/dev/null && hide=(env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x900x24")
+    if [ ! -e "$prefix/system.reg" ]; then
+        say "creating the Wine prefix $prefix"
+        WINEDLLOVERRIDES="mscoree,mshtml=" "${hide[@]}" sh -c 'wineboot -i && wineserver -w'
+    fi
+    if [ ! -e "$netfx" ]; then
+        say "installing .NET Framework 4.8 into it (downloads from Microsoft, takes a few minutes)"
+        "${hide[@]}" sh -c 'winetricks -q --unattended dotnet48 && wineserver -w'
+    fi
+    [ -e "$netfx" ] || die ".NET Framework 4.8 did not install"
+    # Wine has no Segoe UI/Georgia/Consolas; let their stand-ins fall back to a symbol font for ▾ and friends.
+    local sym; sym=$(fc-list ':family=Noto Sans Symbols 2' file 2>/dev/null | head -1 | cut -d: -f1)
+    if [ -n "$sym" ]; then
+        for f in "Segoe UI" Tahoma Georgia Consolas; do
+            env -u DISPLAY -u WAYLAND_DISPLAY wine reg add 'HKLM\Software\Microsoft\Windows NT\CurrentVersion\FontLink\SystemLink' \
+                /v "$f" /t REG_MULTI_SZ /d "$(basename "$sym"),Noto Sans Symbols 2" /f >/dev/null
+        done
+    fi
+    say "Wine is ready; ./counterfly.sh now runs the game with Direct3D"
+}
+
+run(){
+    if [ "$(runner)" = wine ]; then
+        WINEPREFIX=$prefix WINEDEBUG=-all exec wine FlyWireArena.exe "$@"
+    fi
+    exec mono FlyWireArena.exe "$@"
+}
 
 case "${1:-play}" in
     play)     pull; ensure; run --counterfly --watch ;;
@@ -106,6 +159,7 @@ case "${1:-play}" in
     trenches) pull; ensure; run --trenches ;;
     setup)    ensure; install_launchers; say "ready: ./counterfly.sh (or Counterfly in the app launcher)" ;;
     build)    need; build ;;
+    wine-setup) wine_setup ;;
     update)   pull; ensure ;;
     validate) ensure
               for c in --counter-check --pickup-check --hiding-check --check --city-check --state-check \

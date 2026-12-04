@@ -10,6 +10,7 @@ public sealed class RoundFly {
     public bool Shield {get{return Armor>0;}}
     public bool Boost,Moving,Working,HasRifle,SiteChosen;
     public int Armor,Sidearm=-1,SideLoaded,SideReserve,PrimaryLoaded,PrimaryReserve,LastEnemy=-1;
+    public int Kills; // enemy knockouts credited to this fly over the whole match (scoreboard)
     public double[] Intent=new double[14],IntentTrace=new double[14];
     public long IntentUpdates;
     public int Decisions,Accepted,Rejected;
@@ -88,6 +89,12 @@ internal sealed partial class World {
         var f=Round.Flies[i];return Config.RoundMap.BuyRegions[Attacks(i)?0:1].Inside(Bodies[i])&&GroundedAt(i)&&
             !f.Owns(item)&&(item!=ShopItem.Boost||!Attacks(i))&&f.Credits>=Config.Price(item);
     }
+    /// <summary>A purchase made by the person watching (HUD buy menu), with the same rules as the fly's own.</summary>
+    internal bool SpectatorBuy(int i,ShopItem item){
+        if(!Buy(i,item))return false;
+        var f=Round.Flies[i];f.Decision=f.LastPurchase="Bought "+CounterRound.Names[(int)item]+" (you)";
+        Log(i,-1,"spectator bought "+CounterRound.Names[(int)item]);return true;
+    }
     internal bool Buy(int i,ShopItem item){
         if(!CanBuy(i,item))return false;
         var f=Round.Flies[i];f.Credits-=Config.Price(item);
@@ -136,7 +143,11 @@ internal sealed partial class World {
         if(f.HasRifle)DropRoundItem(i,ShopItem.Pulse,f.PrimaryLoaded,f.PrimaryReserve);
         if(f.Sidearm>=0)DropRoundItem(i,(ShopItem)f.Sidearm,f.SideLoaded,f.SideReserve);
         if(f.Boost)DropRoundItem(i,ShopItem.Boost,0,0);
-        if(f.LastEnemy>=0&&Bodies[f.LastEnemy].Team!=b.Team)Credit(f.LastEnemy,Config.KnockoutCredits);
+        int killer=f.LastEnemy>=0&&Bodies[f.LastEnemy].Team!=b.Team?f.LastEnemy:-1;
+        if(killer>=0){Credit(killer,Config.KnockoutCredits);r.Flies[killer].Kills++;
+            var k=r.Flies[killer];string tool=Bodies[killer].BiteAt==Frame||k.Gear<0?"Bite":CounterRound.Names[k.Gear];
+            Log(killer,i,"knocked out Fly "+(i+1)+" · "+tool);} // the HUD kill feed reads these entries
+        else Log(i,-1,"was knocked out");
         f.Armor=0;f.HasRifle=f.Boost=false;f.Sidearm=f.Gear=-1;CancelWork(i);
         if(r.Token==BombState.Carried&&r.Carrier==i){var drop=new V3(b.X,b.Y,z);if(IsDust)drop=DustMap.Data.Recover(drop);r.Token=BombState.Dropped;r.X=drop.X;r.Y=drop.Y;r.Z=drop.Z;r.Carrier=-1;}
         b.RifleId=b.RifleLoaded=b.RifleStock=0;b.Out=true;b.DownAt=Frame;b.Knockouts++;CancelActions(b);b.Action="Spectating";b.Speed=0;b.Target=-1;
