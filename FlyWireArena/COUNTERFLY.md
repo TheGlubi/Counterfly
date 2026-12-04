@@ -1,4 +1,4 @@
-# Bomb Defusal
+﻿# Bomb Defusal
 
 Double-click **Play Bomb Defusal** to open Dust II and follow a fly. From **FlyWireArena.exe**, choose **Menu → Bomb Defusal · 5v5 → Start match**. Settings on that menu apply to the next match.
 
@@ -6,7 +6,15 @@ Double-click **Play Bomb Defusal** to open Dust II and follow a fly. From **FlyW
 
 **Previous**, **Next**, or the fly-name button selects a participant. **F** switches between following and overview, **R** recenters the camera, and the wheel zooms. **Space** pauses the simulation, including the neural model and the round clock. The camera still works while paused. **Fly controls** adjusts the selected fly's modeled appetitive or stress/arousal input. **Training** runs matches and compares saved learners. **Advanced** contains state, policy and diagnostic controls.
 
-The upper scoreboard shows the teams, roles, living participants, score, current clock and Bomb location or owner. The lower panel shows the watched fly's condition, ammunition, credits, choices, purchases and interaction progress.
+The match HUD follows the watched fly, in the layout of a round-based tactical shooter:
+
+- **Top:** team scores around the round clock (gold during buy time, red with a bomb when planted), five pips per team (dark with a cross = out, the bomb carrier has a red mark) and the round number.
+- **Top left:** radar of Dust II drawn from the walkable floor, sites A and B, every fly and the bomb. Under it the fly's money, a +/− flash when it changes, and a cart when the fly stands in its buy zone during buy time.
+- **Top right:** kill feed (who knocked out whom, with which weapon). Lines with the watched fly have a red frame.
+- **Bottom left:** health and armor, the defuse kit, the fly's kills / knockouts and what it is doing. **Bottom right:** weapon, loaded / reserve rounds and the inventory (rifle, pistol, bite, bomb, kit).
+- **Centre:** banners for match start, switching sides, GO, bomb planted and the round winner, plus a progress bar while the fly plants or defuses.
+
+**B** opens the buy menu for the watched fly: **1** Pistols, **2** Rifles, **3** Equipment, then the number of the item (**0** goes back, **Esc** or **B** closes; rows can also be clicked). It uses the same rules as the flies' own shop: only during buy time, inside the team's buy zone, on the ground, with enough money. Greyed items say why they cannot be bought. A purchase shows as "(you)" in the fly's last choice and in the event history. Hold **Tab** for the scoreboard: money, kills, knockouts, equipment and health of all ten flies.
 
 ## Default rules
 

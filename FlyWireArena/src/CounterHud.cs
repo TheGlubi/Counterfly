@@ -199,7 +199,8 @@ internal sealed partial class ArenaView {
         else if(Now<buyNoteUntil)HudText(g,buyNote,hudMid,buyNoteGood?HudMoney:HudRed,12,y+8);
         if(Scoreboard)DrawScoreboard(g,s);
         string keys="B  buy     Tab  scores     [ ]  fly     F  follow     Space  pause";
-        HudText(g,keys,hudTiny,Fade(HudInk,150),Width/2f,Height-hudTiny.Height-6,1);
+        float kw=g.MeasureString(keys,hudTiny).Width+24;Box(g,HudBack,Width/2f-kw/2,Height-hudTiny.Height-9,kw,hudTiny.Height+6);
+        HudText(g,keys,hudTiny,Fade(HudInk,210),Width/2f,Height-hudTiny.Height-6,1);
         g.TextRenderingHint=oldText;
     }
     int DrawMoney(Graphics g,Sample s,int me,int x,int y){
@@ -243,7 +244,8 @@ internal sealed partial class ArenaView {
         string phase=r.Phase==RoundPhase.Buy?"BUY TIME":r.Phase==RoundPhase.Live?"ROUND "+r.Number:planted?"BOMB PLANTED":r.Phase==RoundPhase.Result||r.Phase==RoundPhase.Next?"NEXT ROUND":r.Phase==RoundPhase.Finished?"MATCH OVER":"";
         HudText(g,phase,hudTiny,clockColor==HudInk?HudDim:clockColor,cx+clockW/2f,y+h-hudTiny.Height-3,1);
         string sub="Round "+r.Number+(r.OvertimeBlock>0?"  ·  Overtime "+r.OvertimeBlock:"  of "+(2*cfg.HalfRounds))+"  ·  first to "+cfg.WinRounds+"  ·  "+(r.Attack==0?"Teal":"Amber")+" attacks";
-        HudText(g,sub,hudTiny,HudDim,Width/2f,y+h+4,1);
+        float sw=g.MeasureString(sub,hudTiny).Width+20;Box(g,HudBack,Width/2f-sw/2,y+h+2,sw,hudTiny.Height+5);
+        HudText(g,sub,hudTiny,Fade(HudInk,215),Width/2f,y+h+4,1);
     }
     void DrawKillFeed(Graphics g,Sample s){
         int y=10,right=Width-12,lineH=hudSmall.Height+10,shown=0;
