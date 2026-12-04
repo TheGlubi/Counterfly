@@ -41,7 +41,7 @@ internal sealed partial class ArenaView {
     }
     internal bool MenuClick(Point p){
         foreach(var t in menuTargets)if(t.Key.Contains(p)){MenuKey(t.Value);return true;}
-        return false;
+        return (Scoreboard||Session.Latest.Result!="")&&ScoreClick(p);
     }
     static bool MenuItem(int menu,int n,out ShopItem item){
         item=ShopItem.Starter;
@@ -193,11 +193,13 @@ internal sealed partial class ArenaView {
         DrawKillFeed(g,s);
         DrawHealth(g,s,me);
         DrawAmmo(g,s,me);
-        DrawBanner(g,s);
+        bool board=Scoreboard||s.Result!="";
+        if(!board)scoreTargets.Clear();
+        if(!board)DrawBanner(g,s);
         DrawWork(g,s,me);
         if(BuyMenu!=0)DrawBuyMenu(g,s,me,12,y+8);
         else if(Now<buyNoteUntil)HudText(g,buyNote,hudMid,buyNoteGood?HudMoney:HudRed,12,y+8);
-        if(Scoreboard)DrawScoreboard(g,s);
+        if(board)DrawScoreboard(g,s);
         string keys="B  buy     Tab  scores     [ ]  fly     F  follow     Space  pause";
         float kw=g.MeasureString(keys,hudTiny).Width+24;Box(g,HudBack,Width/2f-kw/2,Height-hudTiny.Height-9,kw,hudTiny.Height+6);
         HudText(g,keys,hudTiny,Fade(HudInk,210),Width/2f,Height-hudTiny.Height-6,1);
@@ -397,37 +399,84 @@ internal sealed partial class ArenaView {
         string foot=Now<buyNoteUntil?buyNote:r.Phase!=RoundPhase.Buy?"Buy time is over":!InBuyZone(s,me)?"Not in the buy zone":"Number keys or click  ·  B closes";
         HudText(g,foot,hudSmall,Now<buyNoteUntil?(buyNoteGood?HudMoney:HudRed):HudDim,x+14,ry+4);
     }
+    readonly List<KeyValuePair<Rectangle,int>> scoreTargets=new List<KeyValuePair<Rectangle,int>>();
+    /// <summary>Clicking a scoreboard row watches that fly.</summary>
+    bool ScoreClick(Point p){
+        foreach(var t in scoreTargets)if(t.Key.Contains(p)){var pick=Pick;if(pick!=null)pick(t.Value);return true;}
+        return false;
+    }
+    static void ClockIcon(Graphics g,Color c,float x,float y,float s){
+        using(var p=new Pen(c,Math.Max(1.2f,s*.12f))){g.DrawEllipse(p,x+s*.08f,y+s*.08f,s*.84f,s*.84f);g.DrawLines(p,new[]{P(x+s*.5f,y+s*.25f),P(x+s*.5f,y+s*.5f),P(x+s*.7f,y+s*.62f)});}
+    }
+    static void StarIcon(Graphics g,Color c,float x,float y,float s){
+        var pts=new PointF[10];for(int k=0;k<10;k++){double a=-Math.PI/2+k*Math.PI/5;float rad=k%2==0?s/2:s*.21f;pts[k]=P(x+s/2+(float)Math.Cos(a)*rad,y+s/2+(float)Math.Sin(a)*rad);}
+        Ink.Fill(g,c,pts);
+    }
+    /// <summary>One square per round: winner's colour and how the round ended. A gap marks half time.</summary>
+    int DrawRoundHistory(Graphics g,Sample s,int x,int y,int w){
+        var r=s.Round;var cfg=s.Config;string hist=r.History??"";
+        int played=hist.Length/2,regulation=2*cfg.HalfRounds,slots=Math.Max(regulation,Math.Max(played,r.Number));
+        HudText(g,"ROUNDS",hudTiny,HudDim,x,y+4);
+        float left=x+60,room=w-70,gap=10,size=Math.Min(20,(room-gap*(1+(slots-1)/Math.Max(1,cfg.HalfRounds)))/Math.Max(1,slots)-3);
+        float cx=left;
+        for(int k=0;k<slots;k++){
+            if(k==cfg.HalfRounds||k>=regulation&&(k-regulation)%3==0)cx+=gap;
+            if(k<played){int team=hist[2*k]-'0';char how=hist[2*k+1];
+                Box(g,Fade(Team(team),200),cx,y,size,size);float m=size*.2f,i=size-2*m;Color ic=Color.FromArgb(230,12,14,13);
+                if(how=='E')using(var p=new Pen(ic,Math.Max(1.4f,size*.12f))){g.DrawLine(p,cx+m,y+m,cx+m+i,y+m+i);g.DrawLine(p,cx+m+i,y+m,cx+m,y+m+i);}
+                else if(how=='T')ClockIcon(g,ic,cx+m,y+m,i);else if(how=='B')BombIcon(g,ic,cx+m,y+m,i,false);else KitIcon(g,ic,cx+m,y+m,i);
+            }else{Box(g,Fade(HudInk,25),cx,y,size,size);
+                if(k==played&&r.Phase!=RoundPhase.Finished)using(var p=new Pen(HudGold,1.4f))g.DrawRectangle(p,cx,y,size,size);}
+            cx+=size+3;
+        }
+        return y+(int)size;
+    }
     void DrawScoreboard(Graphics g,Sample s){
-        var r=s.Round;var cfg=s.Config;
-        int w=Math.Min(760,Width-40),rowH=hudMid.Height+8,h=rowH*12+hudBig.Height+60,x=Width/2-w/2,y=Math.Max(70,Height/2-h/2);
-        Box(g,Color.FromArgb(225,12,15,14),x,y,w,h);
-        HudText(g,MapCard.Name(cfg.Map)+"  ·  Bomb Defusal  ·  Round "+r.Number,hudMid,HudDim,x+16,y+10);
-        HudText(g,"first to "+cfg.WinRounds,hudSmall,HudDim,x+w-16,y+12,2);
-        int[] col={16,(int)(w*.30),(int)(w*.42),(int)(w*.50),(int)(w*.58),(int)(w*.86)};
-        int ty=y+hudMid.Height+22;
-        for(int team=0;team<2;team++){
-            Box(g,Fade(Team(team),60),x+8,ty,w-16,rowH+6);
+        scoreTargets.Clear();
+        var r=s.Round;var cfg=s.Config;bool over=s.Result!="";
+        int w=Math.Min(840,Width-30),rowH=hudMid.Height+7,band=rowH+8;
+        int h=hudBig.Height+22+2*(band+5*rowH+6)+44+hudTiny.Height+16;
+        int x=Width/2-w/2,y=Math.Max(62,(Height-h)/2);
+        Box(g,Color.FromArgb(246,12,15,14),x,y,w,h);
+        if(over){Color c=s.Result.StartsWith("Teal")?Team(0):s.Result.StartsWith("Amber")?Team(1):HudInk;HudText(g,"MATCH OVER  ·  "+s.Result,hudBig,c,x+16,y+8);}
+        else HudText(g,MapCard.Name(cfg.Map)+"  ·  Bomb Defusal  ·  Round "+r.Number+(r.OvertimeBlock>0?"  ·  Overtime "+r.OvertimeBlock:""),hudMid,HudInk,x+16,y+12);
+        HudText(g,"first to "+cfg.WinRounds+"  ·  click a row to watch that fly",hudTiny,HudDim,x+w-16,y+15,2);
+        // columns: name, money, K, D, MVP, score, equipment, state
+        int[] col={16,(int)(w*.24),(int)(w*.355),(int)(w*.405),(int)(w*.455),(int)(w*.53),(int)(w*.61)};
+        int ty=y+hudBig.Height+22;
+        for(int pass=0;pass<2;pass++){
+            int team=pass;
+            Box(g,Fade(Team(team),70),x+8,ty,w-16,band-4);
             HudText(g,(team==0?"TEAL":"AMBER")+"  ·  "+(r.Attack==team?"Attackers":"Defenders"),hudMid,Team(team),x+col[0],ty+3);
-            HudText(g,r.Score[team].ToString(),hudBig,HudInk,x+w-18,ty-1,2);
-            string[] heads={"","Money","K","D","Equipment"};
-            for(int c=1;c<5;c++)HudText(g,heads[c],hudTiny,HudDim,x+col[c],ty+5);
-            ty+=rowH+8;
-            for(int slot=team*5;slot<team*5+5;slot++){
+            string[] heads={"","Money","K","D","MVP","Score","Equipment"};
+            for(int c=1;c<heads.Length;c++)HudText(g,heads[c],hudTiny,HudDim,x+col[c],ty+6);
+            HudText(g,r.Score[team].ToString(),hudBig,HudInk,x+w-18,ty-2,2);
+            ty+=band;
+            var order=Enumerable.Range(team*5,5).OrderByDescending(i=>r.Flies[i].Score).ThenByDescending(i=>r.Flies[i].Kills).ThenBy(i=>s.Bodies[i].Knockouts).ThenBy(i=>i).ToArray();
+            foreach(int slot in order){
                 var b=s.Bodies[slot];var f=r.Flies[slot];
-                if(slot==Selected)Box(g,Fade(HudInk,30),x+8,ty-2,w-16,rowH);
+                var rowRect=new Rectangle(x+8,ty-2,w-16,rowH);scoreTargets.Add(new KeyValuePair<Rectangle,int>(rowRect,slot));
+                if(slot==Selected)Box(g,Fade(HudInk,34),rowRect.X,rowRect.Y,rowRect.Width,rowRect.Height);
                 Color c=b.Out?HudOff:HudInk;
-                HudText(g,"Fly "+(slot+1)+(b.Out?"   out":""),hudMid,c,x+col[0],ty);
+                float nw=HudText(g,"Fly "+(slot+1),hudMid,b.Out?HudOff:Team(team),x+col[0],ty);
+                if(r.Token==BombState.Carried&&r.Carrier==slot)BombIcon(g,HudRed,x+col[0]+nw+6,ty+2,hudMid.Height*.85f,true);
+                else if(f.Boost&&!b.Out)KitIcon(g,HudDim,x+col[0]+nw+6,ty+2,hudMid.Height*.8f);
                 HudText(g,"$ "+f.Credits.ToString("N0"),hudMid,b.Out?HudOff:HudMoney,x+col[1],ty);
                 HudText(g,f.Kills.ToString(),hudMid,c,x+col[2],ty);HudText(g,b.Knockouts.ToString(),hudMid,c,x+col[3],ty);
+                if(f.Mvps>0){StarIcon(g,HudGold,x+col[4],ty+2,hudMid.Height*.8f);HudText(g,f.Mvps>1?f.Mvps.ToString():"",hudMid,HudGold,x+col[4]+hudMid.Height,ty);}
+                HudText(g,f.Score.ToString(),hudMid,c,x+col[5],ty);
                 var gear=new List<string>();if(f.HasRifle)gear.Add("Rifle");if(f.Sidearm>=0)gear.Add(CounterRound.Names[f.Sidearm]);
-                if(f.Armor>0)gear.Add("Armor "+f.Armor);if(f.Boost)gear.Add("Kit");
-                HudText(g,gear.Count==0?"—":string.Join(", ",gear),hudSmall,c,x+col[4],ty+2);
-                if(r.Token==BombState.Carried&&r.Carrier==slot)BombIcon(g,HudRed,x+w-36,ty+1,hudMid.Height*.9f,true);
-                else if(!b.Out){int hp=(int)Math.Ceiling(Math.Max(0,cfg.DamageLimit-b.Damage));HudText(g,hp+" HP",hudSmall,hp<=25?HudRed:HudDim,x+w-16,ty+2,2);}
+                if(f.Armor>0)gear.Add("Armor "+f.Armor);
+                HudText(g,b.Out||gear.Count==0?"—":string.Join(", ",gear),hudSmall,c,x+col[6],ty+2);
+                if(b.Out)HudText(g,"out",hudSmall,HudRed,x+w-16,ty+2,2);
+                else{int hp=(int)Math.Ceiling(Math.Max(0,cfg.DamageLimit-b.Damage));HudText(g,hp+" HP",hudSmall,hp<=25?HudRed:HudDim,x+w-16,ty+2,2);}
                 ty+=rowH;
             }
-            ty+=10;
+            ty+=6;
+            if(pass==0){ty=DrawRoundHistory(g,s,x+16,ty+6,w-32)+16;}
         }
+        string legend="Score: 2 per knockout, plant and defuse   ·   MVP: defuser, planter of a bomb that went off, or the winner with most knockouts";
+        HudText(g,legend,hudTiny,HudDim,x+w/2f,y+h-hudTiny.Height-8,1);
     }
 }
 }

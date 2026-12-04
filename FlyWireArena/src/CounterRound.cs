@@ -10,7 +10,9 @@ public sealed class RoundFly {
     public bool Shield {get{return Armor>0;}}
     public bool Boost,Moving,Working,HasRifle,SiteChosen;
     public int Armor,Sidearm=-1,SideLoaded,SideReserve,PrimaryLoaded,PrimaryReserve,LastEnemy=-1;
-    public int Kills; // enemy knockouts credited to this fly over the whole match (scoreboard)
+    // Scoreboard statistics over the whole match. Score uses the usual points: knockout, plant and defuse 2 each.
+    public int Kills,Plants,DefuseCount,Mvps,RoundKills;
+    public int Score {get{return 2*(Kills+Plants+DefuseCount);}}
     public double[] Intent=new double[14],IntentTrace=new double[14];
     public long IntentUpdates;
     public int Decisions,Accepted,Rejected;
@@ -35,6 +37,9 @@ public sealed class CounterRound {
     public int OvertimeBlock,ObjectiveId;
     public BombState Token;public double X,Y,Z;
     public bool Activated;public string Reason="";
+    /// <summary>Two characters per finished round: winning team (0/1) and how (E elimination, T time, B bomb went off, D defused).</summary>
+    public string History="";
+    public int Planter=-1,Defuser=-1,Mvp=-1;
     public RoundFly[] Flies=Enumerable.Range(0,10).Select(i=>new RoundFly()).ToArray();
     public List<GameDrop> Drops=new List<GameDrop>();
     public List<RoundEvent> Events=new List<RoundEvent>();
@@ -63,14 +68,14 @@ internal sealed partial class World {
         r.OvertimeBlock=overtime?extra/6+1:0;r.ObjectiveId=r.Number;
         r.Attack=(Config.SwapBases?1:0)^(overtime?(extra/3)%2:r.Number>Config.HalfRounds?1:0);
         if(half)Array.Clear(r.LossLevel,0,2);
-        r.Phase=RoundPhase.Buy;r.Deadline=Frame+Steps(Config.BuyTime);r.Activated=false;r.Winner=-1;r.Site=-1;r.Reason="";
+        r.Phase=RoundPhase.Buy;r.Deadline=Frame+Steps(Config.BuyTime);r.Activated=false;r.Winner=-1;r.Site=-1;r.Reason="";r.Planter=r.Defuser=r.Mvp=-1;
         r.Token=BombState.Carried;r.Carrier=r.Attack*5+(r.Number-1)%5;r.Drops.Clear();Shots.Clear();
         for(int i=0;i<10;i++){
             var f=r.Flies[i];var old=Bodies[i];var b=Bodies[i]=new Body{Team=i/5,Respawns=r.Number-1,Energy=Config.StartEnergy,Hits=old.Hits,Received=old.Received,Knockouts=old.Knockouts};
             var p=(Attacks(i)?Config.RoundMap.AttackerSpawns:Config.RoundMap.DefenderSpawns)[i%5];
             b.X=p.X;b.Y=p.Y;b.Z=Ground(p.X,p.Y,p.Z);b.Angle=Math.Atan2(-p.Y,-p.X);Refill(b);Brains[i].ResetTransient();Roster[i].ClearReadings();
             if(half){f.Credits=overtime?Config.OvertimeCredits:Config.StartingCredits;f.Sidearm=-1;f.Armor=0;f.HasRifle=f.Boost=false;}
-            f.Route=new MovementTask();f.Contribution=0;f.LastEnemy=-1;f.LastPurchase="";f.SiteChosen=false;
+            f.Route=new MovementTask();f.Contribution=0;f.RoundKills=0;f.LastEnemy=-1;f.LastPurchase="";f.SiteChosen=false;
             f.Sidearm=Math.Max(0,f.Sidearm);f.Gear=f.HasRifle?2:f.Sidearm;
             f.PrimaryLoaded=Config.RifleMagazine;f.PrimaryReserve=Config.RifleReserve;
             f.SideLoaded=Math.Min(8,Config.RifleMagazine);f.SideReserve=3*f.SideLoaded;
@@ -144,7 +149,7 @@ internal sealed partial class World {
         if(f.Sidearm>=0)DropRoundItem(i,(ShopItem)f.Sidearm,f.SideLoaded,f.SideReserve);
         if(f.Boost)DropRoundItem(i,ShopItem.Boost,0,0);
         int killer=f.LastEnemy>=0&&Bodies[f.LastEnemy].Team!=b.Team?f.LastEnemy:-1;
-        if(killer>=0){Credit(killer,Config.KnockoutCredits);r.Flies[killer].Kills++;
+        if(killer>=0){Credit(killer,Config.KnockoutCredits);r.Flies[killer].Kills++;r.Flies[killer].RoundKills++;
             var k=r.Flies[killer];string tool=Bodies[killer].BiteAt==Frame||k.Gear<0?"Bite":CounterRound.Names[k.Gear];
             Log(killer,i,"knocked out Fly "+(i+1)+" · "+tool);} // the HUD kill feed reads these entries
         else Log(i,-1,"was knocked out");
@@ -170,6 +175,11 @@ internal sealed partial class World {
             var f=r.Flies[i];bool win=i/5==team;int pay=win?(r.Token==BombState.Defused||r.Token==BombState.Expired?Config.ObjectiveWinCredits:Config.WinCredits):Config.LossCredits+r.LossLevel[i/5]*Config.LossStep;
             Credit(i,pay);if(f.Contribution>0)RoundPay(i,Math.Min(.12,.12*f.Contribution/Config.DamageLimit),"contact");RoundPay(i,win?Config.RoundWinReward:Config.RoundLossReward,"round");CancelWork(i);Bodies[i].Speed=0;
         }
+        // Round MVP: the defuser, the planter when the bomb went off, otherwise the winner with most knockouts this round.
+        int mvp=reason=="Bomb defused"?r.Defuser:reason=="Bomb expired"?r.Planter:-1;
+        if(mvp<0)for(int i=team*5;i<team*5+5;i++)if(mvp<0||r.Flies[i].RoundKills>r.Flies[mvp].RoundKills)mvp=i;
+        if(mvp>=0){r.Mvp=mvp;r.Flies[mvp].Mvps++;}
+        r.History+=team.ToString()+(reason=="Bomb defused"?"D":reason=="Bomb expired"?"B":reason=="Live timer expired"?"T":"E");
         r.LossLevel[team]=Math.Max(0,r.LossLevel[team]-1);r.LossLevel[1-team]=Math.Min(4,r.LossLevel[1-team]+1);
         Log(-1,-1,reason);
     }
@@ -204,8 +214,8 @@ internal sealed partial class World {
             if(++f.Steps<WorkTicks(i))continue;
             int site=f.Site;RoundPay(i,Config.InteractionReward,planted?"defuse":"activate");
             foreach(var fly in r.Flies){fly.Working=false;fly.Steps=0;fly.Site=-1;}
-            if(planted){r.Defuses++;FinishRound(1-r.Attack,"Bomb defused");}
-            else{Credit(i,Config.ActivationCredits);var b=Bodies[i];r.Phase=RoundPhase.Planted;r.Token=BombState.Planted;r.Carrier=-1;r.Site=site;r.X=b.X;r.Y=b.Y;r.Z=b.Z;r.Activated=true;r.Activations++;r.Deadline=Frame+Steps(Config.SignalTime);Log(i,-1,"Bomb activated at "+(site==0?"A":"B"));}
+            if(planted){r.Defuses++;r.Defuser=i;r.Flies[i].DefuseCount++;FinishRound(1-r.Attack,"Bomb defused");}
+            else{Credit(i,Config.ActivationCredits);r.Planter=i;r.Flies[i].Plants++;var b=Bodies[i];r.Phase=RoundPhase.Planted;r.Token=BombState.Planted;r.Carrier=-1;r.Site=site;r.X=b.X;r.Y=b.Y;r.Z=b.Z;r.Activated=true;r.Activations++;r.Deadline=Frame+Steps(Config.SignalTime);Log(i,-1,"Bomb activated at "+(site==0?"A":"B"));}
             return;
         }
     }

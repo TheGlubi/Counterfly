@@ -80,6 +80,7 @@ internal sealed class Inspector : Control {
 }
 internal sealed partial class Desk : Form {
     readonly Session session;public readonly ArenaView Arena;readonly Inspector inspect;
+    Button scores;
     readonly Button selector;readonly ComboBox speeds=new ComboBox();readonly Label roster=new Label();readonly Button pause,follow;
     readonly Timer timer=new Timer();readonly Stopwatch watch=Stopwatch.StartNew();long paints;double at;
     readonly ContextMenuStrip commands=new ContextMenuStrip();
@@ -123,6 +124,7 @@ internal sealed partial class Desk : Form {
             for(int i=0;i<rosterNow.Length;i++){int slot=i;menu.Items.Add("Fly "+(i+1)+(Ink.Manual(rosterNow[i])?" · Manual":""),null,(o,e)=>SelectFly(slot));}
             menu.Closed+=(o,e)=>menu.Dispose();menu.Show(selector,0,selector.Height);});
         Add("Next",()=>SwitchFly(1));
+        scores=Add("Scores",()=>{Arena.ShowScores(!Arena.Scoreboard);Arena.Focus();});
         controlsButton=Add("Fly Controls",()=>{if(openDrawer==1)SetDrawer(0);else ShowFlyControls();});
         advancedButton=Button("Advanced",()=>SetDrawer(openDrawer==2?0:2));top.Controls.Add(advancedButton);
         trainEntry=Button("Training",()=>SetDrawer(openDrawer==3?0:3));top.Controls.Add(trainEntry);
@@ -194,7 +196,7 @@ internal sealed partial class Desk : Form {
         var s=session.Latest;
         if(Arena.Selected>=s.Bodies.Length)SelectFly(0);
         selector.Text="Fly "+(Arena.Selected+1)+(Ink.Manual(s.Roster[Arena.Selected])?" · Manual":"")+"  ▾";
-        pause.Text=session.Paused?"Resume":"Pause";follow.Text=Arena.Follow?"Overview":"Follow fly";
+        pause.Text=session.Paused?"Resume":"Pause";scores.Visible=s.Round!=null;scores.Text=Arena.Scoreboard?"Hide scores":"Scores";follow.Text=Arena.Follow?"Overview":"Follow fly";
         pause.Enabled=!batchRunning;foreach(Control button in bar.Controls)if(button.Text=="Menu")button.Enabled=!batchRunning;advancedButton.Enabled=!batchRunning;
         roster.Text=MapCard.Name(s.Config.Map).ToUpperInvariant()+"     /     "+(s.Config.Mode==ArenaMode.CityControlPoint?"CONTROL POINT":(s.Round!=null?"BOMB DEFUSAL":s.Config.Mode.ToString().ToUpperInvariant()))+(s.Config.Learning?"    Learning on":"    Learning off");
         double now=watch.Elapsed.TotalSeconds;
