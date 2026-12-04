@@ -23,6 +23,9 @@ cd "$(dirname "$(readlink -f "$0")")"
 here=$PWD
 prefix=${COUNTERFLY_WINEPREFIX:-$HOME/.local/share/counterfly-wine}
 netfx=$prefix/drive_c/windows/Microsoft.NET/Framework64/v4.0.30319/clr.dll
+# Started without a terminal (app launcher): keep everything in a log for troubleshooting.
+log=${XDG_CACHE_HOME:-$HOME/.cache}/counterfly.log
+if [ ! -t 2 ]; then mkdir -p "$(dirname "$log")"; exec >"$log" 2>&1; echo "== $(date) $0 $*"; fi
 # The app launcher entries set COUNTERFLY_NOTIFY=1, so messages also show as desktop notifications.
 say(){ if [ -t 2 ]; then printf '\033[1;33mcounterfly:\033[0m %s\n' "$*" >&2; else printf 'counterfly: %s\n' "$*" >&2; fi
        if [ "${COUNTERFLY_NOTIFY:-0}" = 1 ] && command -v notify-send >/dev/null; then notify-send -a Counterfly Counterfly "$*" || true; fi; }
@@ -56,8 +59,9 @@ build(){
     # and under Mono.
     local api=/usr/lib/mono/4.8-api refs=()
     if [ -e "$api/mscorlib.dll" ]; then
-        refs=(-nostdlib -noconfig "-lib:$api" -r:mscorlib.dll)
-        while read -r r; do [ -e "$api/$r" ] && refs+=("-r:$r"); done \
+        # Full paths: by bare name csc would pick Mono's own assemblies, which .NET cannot load.
+        refs=(-nostdlib -noconfig "-r:$api/mscorlib.dll")
+        while read -r r; do [ -e "$api/$r" ] && refs+=("-r:$api/$r"); done \
             < <(grep -oE '/r:[A-Za-z.]+[.]dll' /usr/lib/mono/4.5/csc.rsp 2>/dev/null | sed 's|^/r:||')
     else
         refs=(-r:System.Drawing.dll -r:System.Windows.Forms.dll -r:System.Web.Extensions.dll)
@@ -147,7 +151,7 @@ wine_setup(){
 
 run(){
     if [ "$(runner)" = wine ]; then
-        WINEPREFIX=$prefix WINEDEBUG=-all exec wine FlyWireArena.exe "$@"
+        WINEPREFIX=$prefix WINEDEBUG=${WINEDEBUG:-fixme-all} exec wine FlyWireArena.exe "$@"
     fi
     exec mono FlyWireArena.exe "$@"
 }
