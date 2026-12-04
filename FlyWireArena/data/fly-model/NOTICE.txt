@@ -1,0 +1,11 @@
+NeuroMechFly v2 / FlyGym, Neuroengineering Laboratory (NeLy), EPFL
+https://github.com/NeLy-EPFL/flygym
+Upstream revision a63dc91. Distributed under the Apache License, Version 2.0.
+The full license accompanies this file.
+
+Counterfly source collection, revision 4c684826df0d49618ee56a100bb7bfd7ae220d20
+https://github.com/TheGlubi/Counterfly/tree/4c684826df0d49618ee56a100bb7bfd7ae220d20/models/fly_lowpoly
+
+FlyWire Arena adapts the supplied STL geometry by simplifying surfaces, assembling
+an upright body, mirroring the left-side parts, applying facet colors and
+articulating limbs and wings for the game. See src/import_fly_model.py.

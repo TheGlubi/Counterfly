@@ -1,0 +1,1 @@
+{"sim":12,"wall":26.674212299999997,"air":true,"walk":true,"land":true,"held":false,"landings":9,"render":{"frames":734,"median_interval_ms":30.1845,"p95_interval_ms":60.4431,"median_draw_ms":16.3872,"p95_draw_ms":41.2958,"median_composite_ms":9.0131,"gen0_collections":18}}

@@ -1,0 +1,173 @@
+﻿using System;
+using System.Linq;
+using System.Diagnostics;
+using System.Threading.Tasks;
+namespace FlyWireArena {
+internal sealed partial class World {
+    internal double Accuracy(int i){return GroundedAt(i)&&!Round.Flies[i].Moving?Config.StillAccuracy:Config.MovingAccuracy;}
+    RoundRegion Destination(int i){
+        var r=Round;var f=r.Flies[i];var b=Bodies[i];
+        if(r.Phase==RoundPhase.Planted)return Attacks(i)?Config.RoundMap.ObjectiveRegions[r.Site]:new RoundRegion{X=r.X,Y=r.Y,Z=r.Z,Radius=1.73}; // Public site signal.
+        if(Attacks(i)&&r.Token==BombState.Dropped&&Accessible(i,r.X,r.Y,r.Z,7))return new RoundRegion{X=r.X,Y=r.Y,Z=r.Z,Radius=1};
+        return Config.RoundMap.ObjectiveRegions[f.ChoiceSite];
+    }
+    void ObserveRound(int i){
+        Sense(i);var b=Bodies[i];var f=Round.Flies[i];var goal=Destination(i);
+        double side=Math.Sin(Math.Atan2(goal.Y-b.Y,goal.X-b.X)-b.Angle);
+        b.Cue[0]=Clamp(b.Cue[0]+.18*(1+side));b.Cue[1]=Clamp(b.Cue[1]+.18*(1-side));
+        if(Round.Phase==RoundPhase.Buy){
+            int options=0;for(int k=1;k<5;k++)if(CanBuy(i,(ShopItem)k))options++;
+            b.Cue[2]=Clamp(b.Cue[2]+.12*options/4);b.Cue[3]=Clamp(b.Cue[3]+.1*f.Credits/16000);
+        }
+        b.Cue[4]=Clamp(b.Cue[4]+(Attacks(i)?.035:.015)+(Round.Carrier==i?.06:0)+(Round.Phase==RoundPhase.Planted?.05:0));
+        double remaining=Clamp((Round.Deadline-Frame)*Dt/Math.Max(1,Round.Phase==RoundPhase.Planted?Config.SignalTime:Config.LiveTime));
+        b.Cue[3]=Clamp(b.Cue[3]+.04*(1-remaining)+.025*(f.Shield?1:0)+.02*(f.Boost?1:0));
+        if(Round.Token==BombState.Dropped&&Accessible(i,Round.X,Round.Y,Round.Z,7))b.Cue[2]=Clamp(b.Cue[2]+.1);
+        if(Round.Drops.Any(p=>Accessible(i,p.X,p.Y,p.Z,4)))b.Cue[2]=Clamp(b.Cue[2]+.035);
+        if(MayWork(i,0)||MayWork(i,1))b.Cue[0]=Clamp(b.Cue[0]+.08);
+    }
+    internal Action<int,int,double[],bool> AcceptedExample;
+    internal double NeuralMilliseconds, PhysicsMilliseconds;
+    internal int NeuralJobsQueued, NeuralJobsCompleted;
+
+    bool Choose(int i,double bias,int head=-1){
+        var brain=Brains[i];var f=Round.Flies[i];double total=0,logit=bias;
+        var features=new double[7];features[6]=1;
+        for(int k=0;k<6;k++){
+            double v=features[k]=Clamp(brain.Signal[k]*3);total+=v;logit+=v*f.Weights[k];
+        }
+        if(total<.035)return false;
+        if(head>=0)for(int k=0;k<7;k++)logit+=features[k]*f.Intent[head*7+k];
+        double p=1/(1+Math.Exp(-logit));bool yes=brain.Random01()<p;
+        if(head>=0&&AcceptedExample!=null){
+            // Curriculum examples exist only in isolated training worlds with already legal actions.
+            AcceptedExample(i,head,features,yes);yes=true;
+        }
+        if(head>=0)f.Decisions++;
+        if(Config.Learning){
+            for(int k=0;k<6;k++)f.Trace[k]=Clamp(.94*f.Trace[k]+((yes?1:0)-p)*features[k],-3,3);
+            if(head>=0)for(int k=0;k<7;k++){int slot=head*7+k;f.IntentTrace[slot]=Clamp(f.IntentTrace[slot]+((yes?1:0)-p)*features[k],-5,5);}
+        }
+        return yes;
+    }
+    void ShopStep(int i){
+        var f=Round.Flies[i];if(Frame<f.NextChoice)return;f.NextChoice=Frame+35;
+        var options=Enumerable.Range(1,4).Where(k=>CanBuy(i,(ShopItem)k)).ToArray();
+        if(options.Length==0){f.Decision="No legal purchase";return;}
+        if(!Choose(i,.4,0)){f.Decision="Skip purchase";return;}
+        double[] drive=options.Select(k=>.02+Brains[i].Signal[k]+.12*(1+Math.Tanh(f.Weights[k]))).ToArray();
+        double sample=Brains[i].Random01()*drive.Sum();int index=0;
+        while(index<drive.Length-1&&sample>=drive[index])sample-=drive[index++];
+        if(Buy(i,(ShopItem)options[index]))f.Accepted++;else f.Rejected++;
+    }
+    void CollectOrdinary(int i){
+        var r=Round;var b=Bodies[i];var f=r.Flies[i];
+        for(int j=0;j<r.Drops.Count;j++){
+            var p=r.Drops[j];if((p.Item==ShopItem.Boost&&Attacks(i))||f.Owns(p.Item)||!Accessible(i,p.X,p.Y,p.Z,1.6))continue;
+            if(p.Item==ShopItem.Boost)f.Boost=true;
+            else TakeRoundWeapon(i,p.Item,p.Loaded,p.Reserve);
+            r.Drops.RemoveAt(j);return;
+        }
+    }
+    void PlayFly(int i){
+        var b=Bodies[i];var f=Round.Flies[i];var brain=Brains[i];var s=brain.Signal;
+        FinishAction(b);Decode(b,brain,Config,Frame);
+        if(!f.SiteChosen&&s.Sum()>.035){
+            f.ChoiceSite=Choose(i,2*(s[0]-s[1]))?0:1;
+            if(IsDust)f.ChoiceSite=DustMap.Data.ReachableSite(b,f.ChoiceSite,Bodies);
+            f.SiteChosen=true;
+        }
+        if(Frame>=f.NextChoice){
+            f.NextChoice=Frame+20;
+            int site=MayWork(i,0)?0:MayWork(i,1)?1:-1;
+            if(!f.Working&&site>=0&&Choose(i,1.25,1)){f.Site=site;f.Working=true;f.Accepted++;}
+            bool nearby=Round.Token==BombState.Dropped&&Attacks(i)&&Accessible(i,Round.X,Round.Y,Round.Z,1.6);
+            if(!f.Working&&(nearby||Round.Drops.Any(p=>!f.Owns(p.Item)&&Accessible(i,p.X,p.Y,p.Z,1.6)))&&Choose(i,1.1)){
+                CollectBomb(i);CollectOrdinary(i);
+            }
+        }
+        if(f.Working&&MayWork(i,f.Site)){f.Route.Status="Interacting";f.Route.Reason="";f.Route.Command=f.Route.Delta=0;b.Speed=0;f.Moving=false;b.Action=Round.Phase==RoundPhase.Planted?"Defusing":"Activating";return;}
+        CancelWork(i);
+        var goal=Destination(i);double beforeX=b.X,beforeY=b.Y;
+        bool arrived=ReachedGround(b,goal);
+        var waypoint=TargetFor(i,goal,arrived);
+        bool hasRoute=arrived||City.Distance(new V3(b.X,b.Y,b.Z),waypoint)>.07;
+        double angle=Math.Atan2(waypoint.Y-b.Y,waypoint.X-b.X);
+        bool active=s.Sum()>.025;
+        if(active&&(b.Action!="Withdraw"||b.Target<0||arrived)){
+            b.Angle+=Clamp(City.Wrap(angle-b.Angle),-.20,.20);
+            b.Speed=Config.WalkSpeed*Config.MovementScale*(.56+.44*Clamp(s.Sum()*1.9))*Math.Max(0,Math.Cos(angle-b.Angle));
+            b.Action="Moving";
+            if(!hasRoute){b.Speed=0;b.Action="Replanning";}
+            if(arrived){b.Speed=0;b.Action=b.Flight==FlightState.Grounded?"At site":"Landing";
+                if(b.Flight!=FlightState.Grounded)b.Flight=FlightState.Landing;b.NextFlight=Frame+15;}
+
+        }
+        if(!hasRoute)b.Speed=0;
+        f.Route.Command=b.Speed;
+        FlyStep(i);Move3D(b,Math.Cos(b.Angle)*b.Speed*Dt,Math.Sin(b.Angle)*b.Speed*Dt);
+        double travel=Math.Sqrt((b.X-beforeX)*(b.X-beforeX)+(b.Y-beforeY)*(b.Y-beforeY));b.Distance+=travel;f.Route.Delta=travel;if(Math.Abs(b.Speed)>.3&&travel<.005)f.Route.BlockedTicks++;f.Moving=travel>.00001;
+    }
+    void RoundEmptyAction(int i,double[] damage,int[] hits){
+        var b=Bodies[i];var f=Round.Flies[i];
+        bool alternate=f.Gear==2?f.Sidearm>=0&&f.SideLoaded+f.SideReserve>0:f.HasRifle&&f.PrimaryLoaded+f.PrimaryReserve>0;
+        if(alternate){StoreRoundAmmo(i);f.Gear=f.Gear==2?f.Sidearm:2;EquipRound(i);b.Handling=ToolState.Switching;b.FinishAt=Frame+Steps(.3);return;}
+        int j=b.Target;if(j<0||Frame<b.NextHit||Dist(b,Bodies[j])>Config.Reach||!Visible(b,Bodies[j]))return;
+        f.Contribution+=Math.Min(Config.HitDamage,Math.Max(0,Config.DamageLimit-Bodies[j].Damage-damage[j]));damage[j]+=Config.HitDamage;hits[j]++;b.Hits++;b.EmptyContacts++;b.BiteAt=b.AcceptedAt=Frame;b.LastAcceptance="Bite";
+        b.NextHit=Frame+Steps(Config.HitInterval);Round.Flies[j].LastEnemy=i;
+    }
+    void SeparateRoundBodies(){
+        for(int i=0;i<10;i++)for(int j=i+1;j<10;j++){
+            var a=Bodies[i];var b=Bodies[j];if(a.Out||b.Out||Math.Abs(a.Z-b.Z)>=1.6)continue;
+            double x=a.X-b.X,y=a.Y-b.Y,d=Math.Sqrt(x*x+y*y),span=Math.Sqrt(2.56-(a.Z-b.Z)*(a.Z-b.Z));if(d>=span)continue;
+            double k=(span-d)/2;if(d<.00001){x=1;y=0;}else{x/=d;y/=d;}
+            // A valid interaction owns its stationary position. Only the other participant yields.
+            bool first=Round.Flies[i].Working,second=Round.Flies[j].Working;
+            if(!first)Move3D(a,x*k*(second?2:1),y*k*(second?2:1));
+            if(!second)Move3D(b,-x*k*(first?2:1),-y*k*(first?2:1));
+        }
+    }
+    void CounterStep(){
+        var r=Round;BeginControls();
+        NeuralJobsQueued=NeuralJobsCompleted=0;
+        NeuralMilliseconds=PhysicsMilliseconds=0;
+        foreach(var f in r.Flies)for(int k=0;k<14;k++)f.IntentTrace[k]*=IntentDecay;
+        bool shop=r.Phase==RoundPhase.Buy,play=r.Phase==RoundPhase.Live||r.Phase==RoundPhase.Planted;
+        if(shop||play){
+            RememberCenters();
+            for(int i=0;i<10;i++)if(!Bodies[i].Out)ObserveRound(i);
+            long neuralStart=Stopwatch.GetTimestamp();
+            NeuralJobsQueued=Bodies.Count(body=>!body.Out);
+            Parallel.For(0,Bodies.Length,i=>{if(Bodies[i].Out)return;var brain=Brains[i];brain.WindowSpikes=0;for(int k=0;k<20;k++)brain.Step(Bodies[i].Cue);});
+            NeuralJobsCompleted=NeuralJobsQueued;
+            NeuralMilliseconds=(Stopwatch.GetTimestamp()-neuralStart)*1000.0/Stopwatch.Frequency;
+            if(shop)for(int i=0;i<10;i++){if(Bodies[i].Out)continue;Bodies[i].Angle+=Dt*Clamp(Brains[i].Signal[0]-Brains[i].Signal[1],-1,1);ShopStep(i);}
+            if(play){
+                long physicsStart=Stopwatch.GetTimestamp();
+                var damage=new double[10];var hits=new int[10];var gains=new double[10];
+                for(int i=0;i<10;i++)if(!Bodies[i].Out)PlayFly(i);
+                SeparateRoundBodies();AdvanceShots(damage,hits,gains);
+                for(int i=0;i<10;i++){
+                    var b=Bodies[i];if(b.Out)continue;
+                    var previous=previousCenters[i];r.Flies[i].Moving=Math.Abs(previous.X-b.X)+Math.Abs(previous.Y-b.Y)>.00001;
+                    if(r.Flies[i].Working||Brains[i].Signal.Sum()<.035)continue;
+                    if(b.Loaded>0){if(b.Target>=0)FireTool(i,b.Target,damage,hits,gains);}
+                    else if(b.Stock>0)RequestReload(b);
+                    else RoundEmptyAction(i,damage,hits);
+                }
+                for(int i=0;i<10;i++){
+                    var b=Bodies[i];if(b.Out)continue;var f=r.Flies[i];
+                    if(damage[i]>0&&f.Shield){double absorbed=Math.Min(f.Armor,damage[i]*.5);f.Armor-=(int)Math.Ceiling(absorbed);damage[i]-=absorbed;}
+                    b.Damage=Clamp(b.Damage+damage[i],0,100);b.Received+=hits[i];if(hits[i]>0)b.StruckAt=Frame;
+                    b.Noci=Clamp(b.Noci*Math.Exp(-Dt/Config.NociTau)+damage[i]/Config.NociScale);
+                    Reinforce(i,0,Clamp(damage[i]/Config.NociScale));
+                    if(b.Damage>=Config.DamageLimit)RoundKO(i);
+                }
+                PhysicsMilliseconds=(Stopwatch.GetTimestamp()-physicsStart)*1000.0/Stopwatch.Frequency;
+            }else for(int i=0;i<10;i++)Reinforce(i,0,0);
+        }
+        Frame++;ResolveRound();EndControls();
+    }
+    static readonly double IntentDecay=Math.Exp(-Dt/105);
+}
+}

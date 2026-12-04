@@ -1,5 +1,9 @@
 # Counterfly
 
+## Windows game
+
+[Build and run Counterfly](FlyWireArena/README.md) to watch the 5v5 Bomb Defusal simulation. [Stall repair and validation](FlyWireArena/COUNTERFLY-STALL.md)
+
 ## de_dust2_c2 (Counter-Strike 1.6 map)
 
 `de_dust2_c2/cstrike/` holds the map `de_dust2_cs2` with its textures, models, sound, overview and YaPB bot graph.
